@@ -42,6 +42,51 @@ interface LoansPanelProps {
   onNewLoanOpenChange?: (open: boolean) => void
 }
 
+const LOAN_KIND_LABELS: Record<string, string> = {
+  loan_received: 'Loan received',
+  loan_payment: 'Repayment',
+  allocate: 'Set aside for loan',
+  release: 'Released from loan envelope',
+}
+
+function LoanHistory({ accountId }: { accountId: string }) {
+  const [open, setOpen] = useState(false)
+  const [items, setItems] = useState<{ id: string; kind: string; amount_cents: number; created_at: string }[] | null>(null)
+  const [failed, setFailed] = useState(false)
+
+  const toggle = () => {
+    const next = !open
+    setOpen(next)
+    if (next && items === null) {
+      apiFetch<{ items: { id: string; kind: string; amount_cents: number; created_at: string }[] }>(
+        `/ledger?envelope_id=${encodeURIComponent(accountId)}&limit=100`,
+      ).then(r => setItems(r.items), () => setFailed(true))
+    }
+  }
+
+  return (
+    <div className="loan-history">
+      <button type="button" className="loan-row-card__pay-btn" aria-expanded={open} onClick={toggle}>
+        {open ? 'Hide history' : 'History'}
+      </button>
+      {open && (
+        <ul className="loan-history__list">
+          {failed && <li>Could not load history.</li>}
+          {!failed && items === null && <li>Loading…</li>}
+          {items?.length === 0 && <li>No activity yet.</li>}
+          {items?.map(e => (
+            <li key={e.id}>
+              <span>{new Date(e.created_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+              <span>{LOAN_KIND_LABELS[e.kind] ?? e.kind}</span>
+              <b>{formatMoney(e.amount_cents)}</b>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 export function LoansPanel({ openNewLoan, onNewLoanOpenChange }: LoansPanelProps = {}) {
   const { dek, _hasHydrated } = useStore()
   const currency = useStore(s => s.currency)
@@ -85,8 +130,10 @@ export function LoansPanel({ openNewLoan, onNewLoanOpenChange }: LoansPanelProps
     refresh().catch(() => setLoading(false))
   }, [token, _hasHydrated])
 
-  const totalOwed = loans.reduce((s, l) => s + l.owed_cents, 0)
-  const totalBorrowed = loans.reduce((s, l) => s + l.borrowed_cents, 0)
+  const activeLoans = loans.filter(l => l.owed_cents > 0)
+  const paidOffLoans = loans.filter(l => l.owed_cents <= 0)
+  const totalOwed = activeLoans.reduce((s, l) => s + l.owed_cents, 0)
+  const totalBorrowed = activeLoans.reduce((s, l) => s + l.borrowed_cents, 0)
   const missingPlanTerms = loans.some(
     l => l.owed_cents > 0 && (l.monthly_cents <= 0 || l.annual_interest_rate_bps === null),
   )
@@ -126,7 +173,7 @@ export function LoansPanel({ openNewLoan, onNewLoanOpenChange }: LoansPanelProps
             </div>
             <div className="money-hero-card__stat">
               <span>Loans</span>
-              <b>{loans.length}</b>
+              <b>{activeLoans.length}</b>
             </div>
           </div>
         </div>
@@ -150,8 +197,9 @@ export function LoansPanel({ openNewLoan, onNewLoanOpenChange }: LoansPanelProps
       ) : (
         <>
           <h2 className="section-title">Your loans</h2>
+          {activeLoans.length === 0 && <p className="loans-all-clear">All loans paid off. Well done!</p>}
           <div className="loans-list">
-            {loans.map(l => {
+            {activeLoans.map(l => {
               const pct = l.total_repay_cents > 0
                 ? Math.max(0, Math.min(100, ((l.total_repay_cents - l.owed_cents) / l.total_repay_cents) * 100))
                 : 0
@@ -195,10 +243,31 @@ export function LoansPanel({ openNewLoan, onNewLoanOpenChange }: LoansPanelProps
                       </button>
                     </div>
                   </div>
+                  <LoanHistory accountId={l.account_id} />
                 </article>
               )
             })}
           </div>
+
+          {paidOffLoans.length > 0 && (
+            <details className="loans-paid-off">
+              <summary>Paid off ({paidOffLoans.length})</summary>
+              {paidOffLoans.map(l => (
+                <article key={l.id} className="loan-row-card">
+                  <div className="loan-row-card__head">
+                    <div className="loan-row-card__info">
+                      <span className="loan-row-card__name">{l.lenderPlain}</span>
+                      <span className="loan-row-card__meta">
+                        Borrowed {formatMoney(l.borrowed_cents)} · repaid in full
+                      </span>
+                    </div>
+                    <span className="loan-row-card__owed">Paid off</span>
+                  </div>
+                  <LoanHistory accountId={l.account_id} />
+                </article>
+              ))}
+            </details>
+          )}
 
           {/* Gold "+ Record a loan" button (S13) */}
           <button className="money-add-btn" onClick={openRecordLoan}>

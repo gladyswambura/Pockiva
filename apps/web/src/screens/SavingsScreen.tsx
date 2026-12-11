@@ -1,14 +1,15 @@
 import { useT } from '@/i18n/useT'
 import { SavingsPanel } from '@/components/panels/SavingsPanel'
 import { GoalsScreen } from '@/screens/GoalsScreen'
+import { GroupSavingsPanel } from '@/components/GroupSavingsPanel'
 import { useSearchParams } from 'react-router-dom'
 
 export function SavingsScreen() {
   const t = useT()
   const [searchParams, setSearchParams] = useSearchParams()
-  const activeTab = searchParams.get('tab') === 'goals' ? 'goals' : 'savings'
+  const activeTab = searchParams.get('tab') === 'goals' ? 'goals' : searchParams.get('tab') === 'group' ? 'group' : 'savings'
 
-  const selectTab = (tab: 'savings' | 'goals') => {
+  const selectTab = (tab: 'savings' | 'goals' | 'group') => {
     setSearchParams(tab === 'savings' ? {} : { tab })
   }
 
@@ -39,8 +40,17 @@ export function SavingsScreen() {
         >
           Personal goals
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'group'}
+          className={`filter-pill${activeTab === 'group' ? ' filter-pill--active' : ''}`}
+          onClick={() => selectTab('group')}
+        >
+          Group savings
+        </button>
       </div>
-      {activeTab === 'savings' ? <SavingsPanel /> : <GoalsScreen embedded />}
+      {activeTab === 'savings' ? <SavingsPanel /> : activeTab === 'goals' ? <GoalsScreen embedded /> : <GroupSavingsPanel />}
     </div>
   )
 }

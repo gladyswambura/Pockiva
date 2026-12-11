@@ -1,4 +1,4 @@
-import { decryptText, encryptText } from './crypto'
+import { type Codec, syncedLoad, syncedSave } from './blobSync'
 
 export type Pages = Record<string, unknown>
 
@@ -91,13 +91,16 @@ function parse(json: string): Pages {
 }
 
 export async function loadPlanner(userId: string, dek: CryptoKey): Promise<Pages> {
-  const saved = localStorage.getItem(accountKey(userId))
-  if (saved === null) return {}
-  return parse(await decryptText(saved, dek))
+  return syncedLoad('planner', userId, dek, plannerCodec(userId))
 }
 
 export async function savePlanner(userId: string, dek: CryptoKey, pages: Pages): Promise<void> {
-  localStorage.setItem(accountKey(userId), await encryptText(JSON.stringify(pages), dek))
+  await syncedSave('planner', userId, dek, plannerCodec(userId), pages)
+}
+
+// Pages are merged per key; this device's copy of a page wins when both changed.
+function plannerCodec(userId: string): Codec<Pages> {
+  return { localKey: accountKey(userId), empty: {}, parse, merge: (server, local) => ({ ...server, ...local }) }
 }
 
 export function deletePlanner(userId: string): void {

@@ -33,6 +33,24 @@ interface BillView extends BillApiItem {
   namePlain: string
 }
 
+const DEFAULT_STEP_LABELS = new Set([
+  'Check your bank balance', 'Record income', 'Fund all envelopes to plan',
+  'Move to savings', 'Review loans', 'Check goals',
+])
+
+// The API seeds default steps as plain bytes; only these known labels are shown unencrypted.
+async function stepLabel(labelHex: string | null, dek: CryptoKey | null): Promise<string> {
+  if (!labelHex) return 'Step'
+  const text = await safeDecrypt(labelHex, dek)
+  if (text !== '[encrypted]' && text !== labelHex) return text
+  try {
+    const bytes = new Uint8Array(labelHex.match(/.{2}/g)?.map(b => parseInt(b, 16)) ?? [])
+    const plain = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    if (DEFAULT_STEP_LABELS.has(plain)) return plain
+  } catch { /* not plain text */ }
+  return text === labelHex ? 'Step' : text
+}
+
 export function RoutineScreen() {
   const t = useT()
   const { dek, _hasHydrated, envelopes, setEnvelopes, currency } = useStore()
@@ -57,7 +75,7 @@ export function RoutineScreen() {
     const raw = await apiFetch<RoutineStep[]>('/routine')
     const decoded: RoutineStepView[] = await Promise.all(raw.map(async s => ({
       ...s,
-      labelPlain: s.label_enc ? await safeDecrypt(s.label_enc, dek) : 'Step',
+      labelPlain: await stepLabel(s.label_enc, dek),
     })))
     setSteps(decoded)
     setLoading(false)

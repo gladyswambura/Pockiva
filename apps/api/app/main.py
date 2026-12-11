@@ -49,6 +49,7 @@ from app.modules.savings.router import router as savings_router  # noqa: E402
 from app.modules.subscriptions.router import router as subscriptions_router  # noqa: E402
 from app.modules.notifications.router import router as notifications_router  # noqa: E402
 from app.modules.admin.router import router as admin_router  # noqa: E402
+from app.modules.sync.router import router as sync_router  # noqa: E402
 
 PREFIX = "/api/v1"
 
@@ -61,6 +62,7 @@ app.include_router(savings_router, prefix=PREFIX)
 app.include_router(subscriptions_router, prefix=PREFIX)
 app.include_router(notifications_router, prefix=PREFIX)
 app.include_router(goals_router, prefix=PREFIX)
+app.include_router(sync_router, prefix=PREFIX)
 app.include_router(admin_router, prefix="/admin/v1")
 
 

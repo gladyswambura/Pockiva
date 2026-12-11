@@ -165,6 +165,10 @@ export function EnvelopesScreen() {
           </button>
         </div>
       </div>
+      <p className="env-action-hint">
+        <strong>Starter template</strong> lets you tick a ready-made set of envelopes and set a plan amount for each, all in one go.
+        <strong> New envelope</strong> adds a single envelope of your own. Neither one adds money; record income first, then fund them.
+      </p>
 
       {/* Filter pills + view toggle */}
       <div className="envelopes-toolbar">

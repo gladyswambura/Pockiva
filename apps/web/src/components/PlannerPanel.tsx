@@ -87,12 +87,12 @@ export function PlannerPanel({ tab }: { tab: PlannerTab }) {
   return (
     <div className="planner" data-testid={`planner-${tab}`}>
       <div className="planner-nav">
-        <button type="button" className="icon-button" aria-label="Previous" onClick={() => step(-1)}><ChevronLeft size={18} /></button>
+        <button type="button" className="planner-btn planner-btn--icon" aria-label="Previous" onClick={() => step(-1)}><ChevronLeft size={18} /></button>
         <strong>{periodLabel(kind, date)}</strong>
-        <button type="button" className="icon-button" aria-label="Next" onClick={() => step(1)}><ChevronRight size={18} /></button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDate(new Date())}>Today</button>
+        <button type="button" className="planner-btn planner-btn--icon" aria-label="Next" onClick={() => step(1)}><ChevronRight size={18} /></button>
+        <button type="button" className="planner-btn" onClick={() => setDate(new Date())}>Today</button>
         <span className="planner-saved" role="status">{saved ? 'Saved on this device' : 'Saving…'}</span>
-        <button type="button" className="btn btn-ghost btn-sm planner-print" onClick={() => window.print()}><Printer size={14} /> Print</button>
+        <button type="button" className="planner-btn planner-print" onClick={() => window.print()}><Printer size={14} /> Print</button>
       </div>
       {error && <p role="alert">{error}</p>}
       {!pages && !error && <p>Loading planner…</p>}
@@ -138,7 +138,7 @@ function VisionPage({ board, banner, onChange }: { board: VisionBoard; banner: s
                   onChange={e => setCard(i, { items: card.items.map((x, k) => k === n ? (x.startsWith('✔ ') ? `✔ ${e.target.value}` : e.target.value) : x) })} />
               </label>
             ))}
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setCard(i, { items: [...card.items, ''] })}>+ line</button>
+            <button type="button" className="planner-btn" onClick={() => setCard(i, { items: [...card.items, ''] })}>+ line</button>
           </div>
         ))}
       </div>
@@ -171,12 +171,12 @@ function ReflectionPage({ kind, data, onChange }: { kind: Kind; data: Reflection
       <section className="reflect-card gratitude">
         <h3>I am grateful for</h3>
         {data.grateful.map((g, i) => <input key={i} aria-label={`Grateful ${i + 1}`} value={g} placeholder={`${i + 1}.`} onChange={e => setList('grateful', i, e.target.value)} />)}
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => onChange({ ...data, grateful: [...data.grateful, ''] })}>+ line</button>
+        <button type="button" className="planner-btn" onClick={() => onChange({ ...data, grateful: [...data.grateful, ''] })}>+ line</button>
       </section>
       <section className="reflect-card">
         <h3>{copy.wins}</h3>
         {data.wins.map((g, i) => <input key={i} aria-label={`Win ${i + 1}`} value={g} placeholder={`${i + 1}.`} onChange={e => setList('wins', i, e.target.value)} />)}
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => onChange({ ...data, wins: [...data.wins, ''] })}>+ line</button>
+        <button type="button" className="planner-btn" onClick={() => onChange({ ...data, wins: [...data.wins, ''] })}>+ line</button>
       </section>
       {kind === 'day' && (
         <section className="reflect-card">
@@ -225,7 +225,7 @@ function BudgetPage({ data, onChange }: { data: MonthlyBudget; onChange: (b: Mon
             <input aria-label="Spent" inputMode="decimal" value={b.spent} onChange={e => setBill(i, { spent: e.target.value })} />
           </div>
         ))}
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => onChange({ ...data, bills: [...data.bills, { due: '', paid: false, bill: '', budget: '', spent: '' }] })}>+ bill</button>
+        <button type="button" className="planner-btn" onClick={() => onChange({ ...data, bills: [...data.bills, { due: '', paid: false, bill: '', budget: '', spent: '' }] })}>+ bill</button>
       </div>
       <p className="budget-summary">
         Income {income.toLocaleString()} · Budgeted {budgeted.toLocaleString()} · Spent {spent.toLocaleString()} · Left to budget <strong>{(income - budgeted).toLocaleString()}</strong>
@@ -248,7 +248,7 @@ function BudgetPage({ data, onChange }: { data: MonthlyBudget; onChange: (b: Mon
               </div>
             )
           })}
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onChange({ ...data, goals: [...data.goals, { byWhen: '', what: '', monthly: '', total: '', saved: '' }] })}>+ goal</button>
+          <button type="button" className="planner-btn" onClick={() => onChange({ ...data, goals: [...data.goals, { byWhen: '', what: '', monthly: '', total: '', saved: '' }] })}>+ goal</button>
         </div>
       </div>
     </div>

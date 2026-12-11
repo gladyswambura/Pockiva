@@ -1,4 +1,4 @@
-import { decryptText, encryptText } from './crypto'
+import { type Codec, clearSyncState, syncedLoad, syncedSave } from './blobSync'
 
 export interface JournalEntry {
   id: string
@@ -29,14 +29,28 @@ export function hasLegacyJournal(): boolean {
 }
 
 export async function loadJournal(userId: string, dek: CryptoKey): Promise<JournalEntry[]> {
-  const saved = localStorage.getItem(accountKey(userId))
-  if (saved === null) return []
-  return parseEntries(await decryptText(saved, dek))
+  return syncedLoad('journal', userId, dek, journalCodec(userId))
 }
 
 export async function saveJournal(userId: string, dek: CryptoKey, entries: JournalEntry[]): Promise<void> {
-  const encrypted = await encryptText(JSON.stringify(entries), dek)
-  localStorage.setItem(accountKey(userId), encrypted)
+  await syncedSave('journal', userId, dek, journalCodec(userId), entries)
+}
+
+// Entries are merged by id; the most recently edited copy wins.
+function journalCodec(userId: string): Codec<JournalEntry[]> {
+  return {
+    localKey: accountKey(userId),
+    empty: [],
+    parse: parseEntries,
+    merge: (server, local) => {
+      const byId = new Map(server.map(entry => [entry.id, entry]))
+      for (const entry of local) {
+        const other = byId.get(entry.id)
+        if (!other || entry.updatedAt >= other.updatedAt) byId.set(entry.id, entry)
+      }
+      return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt)
+    },
+  }
 }
 
 export async function recoverLegacyJournal(userId: string, dek: CryptoKey): Promise<JournalEntry[]> {
@@ -64,4 +78,5 @@ export function deleteLegacyJournal(): void {
 
 export function deleteJournal(userId: string): void {
   localStorage.removeItem(accountKey(userId))
+  clearSyncState(userId)
 }
