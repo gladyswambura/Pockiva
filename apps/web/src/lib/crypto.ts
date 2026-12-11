@@ -6,10 +6,11 @@
  *  - The DEK is wrapped (encrypted) with a key derived from the user's PIN
  *    using PBKDF2-SHA256 (600,000 iterations).
  *  - The wrapped DEK is stored in IndexedDB.
- *  - A recovery code (base64 of the raw DEK) is shown once at setup.
- *  - Envelope names, notes, lender names, goals are encrypted with the DEK
- *    before leaving the device.
- *  - The server only ever sees ciphertext for user-written fields.
+ *  - A recovery code (base64 of the raw DEK) is shown at setup; an optional
+ *    encrypted server backup can be enabled for email recovery.
+ *  - Envelope names, lender names, and goals use the DEK before leaving the
+ *    device. Transaction-note encryption is not yet applied to all flows.
+ *  - An opted-in recovery-key backup is encrypted on the server.
  */
 
 const PBKDF2_ITERATIONS = 600_000

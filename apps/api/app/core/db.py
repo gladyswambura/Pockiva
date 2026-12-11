@@ -1,8 +1,9 @@
 from collections.abc import AsyncGenerator
 
 from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import sessionmaker
 
 from app.core.config import settings
 
@@ -28,7 +29,16 @@ if _is_sqlite:
     _sync_url = settings.database_url.replace("+aiosqlite", "")
     _sync_engine = create_engine(_sync_url, connect_args={"check_same_thread": False})
 else:
-    _sync_url = settings.database_url.replace("+asyncpg", "+psycopg2")
+    _sync_url = make_url(settings.database_url)
+    _sync_url = _sync_url.set(
+        drivername=_sync_url.drivername.replace("+asyncpg", "+psycopg2")
+    )
+    if "ssl" in _sync_url.query:
+        if "sslmode" in _sync_url.query:
+            raise ValueError("DATABASE_URL cannot specify both ssl and sslmode")
+        _sync_url = _sync_url.update_query_dict(
+            {"sslmode": _sync_url.query["ssl"]}
+        ).difference_update_query(["ssl"])
     _sync_engine = create_engine(_sync_url, pool_pre_ping=True, pool_size=5)
 SyncSession = sessionmaker(_sync_engine, expire_on_commit=False)
 

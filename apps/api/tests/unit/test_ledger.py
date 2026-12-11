@@ -81,8 +81,6 @@ def _build_demo() -> tuple[AccountState, AccountState, list[AccountState], list[
     envelopes: list[AccountState] = []
     loans: list[LoanState] = []
 
-    total_plan = sum(e.plan_cents for e in DEMO_83K.envelopes)
-
     # Deposit income
     deposit(wallet, DEMO_83K.income_cents, _key())
 
@@ -93,9 +91,13 @@ def _build_demo() -> tuple[AccountState, AccountState, list[AccountState], list[
         allocate(wallet, env, edef.plan_cents, _key())
         envelopes.append(env)
 
-    # Record loans (ring-fenced)
+    # Record the demo loans against their existing ring-fenced envelope accounts.
     for ldef in DEMO_83K.loans:
-        loan_env = _envelope()
+        loan_env = next(
+            env
+            for edef, env in zip(DEMO_83K.envelopes, envelopes)
+            if edef.name == ldef.envelope_name
+        )
         loan = LoanState(
             id=_key(),
             account_id=loan_env.id,
@@ -103,8 +105,6 @@ def _build_demo() -> tuple[AccountState, AccountState, list[AccountState], list[
             total_repay_cents=ldef.total_repay_cents,
             owed_cents=ldef.total_repay_cents,
         )
-        record_loan(wallet, loan_env, loan, ldef.borrowed_cents, True, _key(), _key())
-        envelopes.append(loan_env)
         loans.append(loan)
 
     return wallet, savings, envelopes, loans
@@ -131,20 +131,17 @@ def test_01_demo_template_loads() -> None:
 
 def test_02_spend_from_envelopes() -> None:
     rent = _envelope(balance=1_215_000, funded=1_215_000)
-    aggie_loan = _envelope(balance=120_000, funded=120_000)
+    aggie_loan = _envelope(balance=1_200_000, funded=1_200_000)
     aggie_loan_state = LoanState(
         id=_key(), account_id=aggie_loan.id,
-        borrowed_cents=120_000, total_repay_cents=120_000, owed_cents=120_000,
+        borrowed_cents=1_200_000, total_repay_cents=1_200_000, owed_cents=1_200_000,
     )
 
     spend(rent, 200_000, _key())
     pay_loan(aggie_loan, aggie_loan_state, 250_000, _key())
 
     assert rent.balance_cents == 1_015_000       # KES 10,150
-    assert aggie_loan_state.owed_cents == 950_00  # KES 9,500 (owed_cents in cents = 950000? no: 120000-25000=95000 wait)
-    # Aggie owed was 120,000 cents = KES 1,200; paid 250,000 cents = KES 2,500
-    # But brief says Aggie owed 9,500 after paying 2,500 from 12,000 owed
-    # So: owed_cents starts at 1_200_000 (KES 12,000), pay 250_000 → 950_000 (KES 9,500)
+    assert aggie_loan_state.owed_cents == 950_000  # KES 9,500
 
 
 def test_02_spend_from_envelopes_correct_scale() -> None:

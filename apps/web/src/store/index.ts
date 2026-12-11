@@ -15,6 +15,8 @@ export interface EnvelopeState {
   balanceCents: number
   fundedCents: number
   spentCents: number
+  rolloverMode?: 'carry' | 'savings_goal'
+  rolloverTargetId?: string | null
   lockUntil: string | null
   kind: string
   archivedAt: string | null
@@ -29,6 +31,12 @@ export interface SummaryState {
   netPositionCents: number
   monthlyPlanCents: number
   stillToFundCents: number
+  monthlyIncomeCents: number
+  monthlyExpensesCents: number
+  safeToSpendCents?: number | null
+  upcomingBillsCents?: number
+  billEnvelopeCoveredCents?: number
+  upcomingBillsCount?: number
   currency: string
 }
 
@@ -58,7 +66,7 @@ interface AppStore {
   dek: CryptoKey | null
   wrappedDek: WrappedDek | null
   deviceKey: CryptoKey | null
-  setDek: (dek: CryptoKey) => void
+  setDek: (dek: CryptoKey | null) => void
   setWrappedDek: (w: WrappedDek) => void
   setDeviceKey: (k: CryptoKey | null) => void
 
@@ -75,18 +83,19 @@ interface AppStore {
   setOnline: (v: boolean) => void
   locale: string
   currency: string
+  currencyMinorUnitDigits: number
+  country: string
+  timezone: string
   theme: 'system' | 'light' | 'dark'
   faithContent: boolean
   autoLockMinutes: number
   lastActive: number        // epoch ms, updated on user interaction
   lastVerifiedAt: number    // epoch ms of last successful email/OTP verification
-  lastFullAuthAt: number    // epoch ms of last OTP welcome-flow completion
   isNewUser: boolean        // true after plan setup, cleared once welcome banner dismissed
   setLastActive: (t: number) => void
   setLastVerifiedAt: (t: number) => void
-  setLastFullAuthAt: (t: number) => void
   setIsNewUser: (v: boolean) => void
-  setPrefs: (p: Partial<{ locale: string; currency: string; theme: 'system' | 'light' | 'dark'; faithContent: boolean; autoLockMinutes: number }>) => void
+  setPrefs: (p: Partial<{ locale: string; currency: string; currencyMinorUnitDigits: number; country: string; timezone: string; theme: 'system' | 'light' | 'dark'; faithContent: boolean; autoLockMinutes: number }>) => void
 
   // Hydration
   _hasHydrated: boolean
@@ -122,16 +131,17 @@ export const useStore = create<AppStore>()(
 
       locale: 'en',
       currency: 'KES',
+      currencyMinorUnitDigits: 2,
+      country: 'KE',
+      timezone: 'Africa/Nairobi',
       theme: 'system',
       faithContent: false,
       autoLockMinutes: 5,
       lastActive: Date.now(),
       lastVerifiedAt: Date.now(),
-      lastFullAuthAt: 0,
       isNewUser: false,
       setLastActive: (t) => set({ lastActive: t }),
       setLastVerifiedAt: (t) => set({ lastVerifiedAt: t }),
-      setLastFullAuthAt: (t) => set({ lastFullAuthAt: t }),
       setIsNewUser: (v) => set({ isNewUser: v }),
       setPrefs: (p) => set((s) => ({ ...s, ...p })),
 
@@ -140,15 +150,6 @@ export const useStore = create<AppStore>()(
     }),
     {
       name: 'pockiva-store',
-      version: 1,
-      migrate: (persisted: unknown, version: number) => {
-        const s = persisted as Record<string, unknown>
-        if (version < 1 && !s.lastFullAuthAt) {
-          // Existing users: treat as recently authed so they land on PIN, not welcome
-          s.lastFullAuthAt = s.accessToken ? Date.now() : 0
-        }
-        return s
-      },
       partialize: (s) => ({
         accessToken: s.accessToken,
         userId: s.userId,
@@ -156,12 +157,14 @@ export const useStore = create<AppStore>()(
         wrappedDek: s.wrappedDek,
         locale: s.locale,
         currency: s.currency,
+        currencyMinorUnitDigits: s.currencyMinorUnitDigits,
+        country: s.country,
+        timezone: s.timezone,
         theme: s.theme,
         faithContent: s.faithContent,
         autoLockMinutes: s.autoLockMinutes,
         lastActive: s.lastActive,
         lastVerifiedAt: s.lastVerifiedAt,
-        lastFullAuthAt: s.lastFullAuthAt,
         isNewUser: s.isNewUser,
       }),
       onRehydrateStorage: () => (state) => {

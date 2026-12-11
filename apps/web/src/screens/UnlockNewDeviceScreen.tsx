@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getMeta, setMeta } from '@/lib/db'
 import { useStore } from '@/store'
@@ -12,6 +12,16 @@ export function UnlockNewDeviceScreen() {
   const [pin, setPin] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [hasLocalWrappedKey, setHasLocalWrappedKey] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    getMeta<WrappedDek>('wrapped_dek')
+      .then(wrapped => setHasLocalWrappedKey(!!wrapped))
+      .catch(() => {
+        setError('Could not check this device’s saved key. You can try your recovery code instead.')
+        setHasLocalWrappedKey(false)
+      })
+  }, [])
 
   const handleKeyPress = (digit: string) => {
     if (busy || pin.length >= 4) return
@@ -56,32 +66,47 @@ export function UnlockNewDeviceScreen() {
         <div className="new-device__lock-tile"><Lock size={28} strokeWidth={2} /></div>
         <h1 className="lock-page__heading" style={{ fontSize: 20 }}>Unlock your names</h1>
         <p className="lock-page__sub" style={{ maxWidth: 260 }}>
-          This is a new device. Enter your PIN to read your envelope names and notes.
+          {hasLocalWrappedKey === false
+            ? 'This device does not have your encrypted key. Recover it with email or your saved recovery code.'
+            : 'Enter your PIN to unlock your envelope names and notes on this device.'}
         </p>
 
-        <div className="lock-page__dots" aria-label={`${pin.length} of 4 digits entered`}>
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className={`lock-page__dot${i < pin.length ? ' lock-page__dot--filled' : ''}`} />
-          ))}
-        </div>
+        {hasLocalWrappedKey && (
+          <div className="lock-page__dots" aria-label={`${pin.length} of 4 digits entered`}>
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className={`lock-page__dot${i < pin.length ? ' lock-page__dot--filled' : ''}`} />
+            ))}
+          </div>
+        )}
 
         {error && <p className="lock-page__error" role="alert">{error}</p>}
       </div>
 
       <div className="lock-page__keypad-panel">
-        <div className="lock-keypad">
-          {['1','2','3','4','5','6','7','8','9'].map(d => (
-            <button key={d} className="lock-keypad__key" onClick={() => handleKeyPress(d)} disabled={busy}>{d}</button>
-          ))}
-          <div className="lock-keypad__blank" />
-          <button className="lock-keypad__key" onClick={() => handleKeyPress('0')} disabled={busy}>0</button>
-          <button className="lock-keypad__key lock-keypad__key--del" onClick={handleDelete} disabled={busy} aria-label="Delete">⌫</button>
-        </div>
-
-        <div className="new-device__links">
-          <button className="new-device__link" onClick={() => navigate('/welcome')}>Forgot my PIN</button>
-          <button className="new-device__link" onClick={() => navigate('/unlock/recovery')}>Use recovery code</button>
-        </div>
+        {hasLocalWrappedKey ? (
+          <>
+            <div className="lock-keypad">
+              {['1','2','3','4','5','6','7','8','9'].map(d => (
+                <button key={d} className="lock-keypad__key" onClick={() => handleKeyPress(d)} disabled={busy}>{d}</button>
+              ))}
+              <div className="lock-keypad__blank" />
+              <button className="lock-keypad__key" onClick={() => handleKeyPress('0')} disabled={busy}>0</button>
+              <button className="lock-keypad__key lock-keypad__key--del" onClick={handleDelete} disabled={busy} aria-label="Delete">⌫</button>
+            </div>
+            <button className="new-device__link" onClick={() => navigate('/unlock/recovery')}>
+              Forgot PIN? Recover access
+            </button>
+          </>
+        ) : (
+          <button
+            className="lock-keypad__submit"
+            onClick={() => navigate('/unlock/recovery')}
+            disabled={hasLocalWrappedKey === null}
+            style={{ width: '100%', maxWidth: 320 }}
+          >
+            Recover access
+          </button>
+        )}
       </div>
     </div>
   )

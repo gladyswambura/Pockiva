@@ -117,6 +117,36 @@ class TestIntegrity:
         assert result["violations"] == 0
         mock_alert.assert_not_called()
 
+    def test_loan_receipt_and_repayment_balance_correctly(self, db):
+        u = _user(db)
+        wallet = Account(id="a3", user_id=u.id, kind="wallet", balance_cents=0)
+        envelope = Account(id="a4", user_id=u.id, kind="envelope", balance_cents=7000)
+        db.add_all([wallet, envelope])
+        db.add_all([
+            LedgerEntry(
+                id="e3", user_id=u.id, kind="loan_received",
+                to_account_id=wallet.id, amount_cents=10000, idempotency_key="ik3",
+            ),
+            LedgerEntry(
+                id="e4", user_id=u.id, kind="allocate",
+                from_account_id=wallet.id, to_account_id=envelope.id,
+                amount_cents=10000, idempotency_key="ik4",
+            ),
+            LedgerEntry(
+                id="e5", user_id=u.id, kind="loan_payment",
+                from_account_id=envelope.id, amount_cents=3000, idempotency_key="ik5",
+            ),
+        ])
+        db.commit()
+
+        with patch("app.workers.integrity.SyncSession", return_value=_ctx(db)), \
+             patch("app.workers.integrity._alert_admin") as mock_alert:
+            from app.workers.integrity import check_ledger_invariant
+            result = check_ledger_invariant.run()
+
+        assert result["violations"] == 0
+        mock_alert.assert_not_called()
+
     def test_violation_detected_and_logged(self, db):
         u = _user(db)
         # wallet says 10000 but ledger says 9000 (delta = -1000)

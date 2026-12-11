@@ -12,6 +12,8 @@ export function VerifyReturnScreen() {
   const [digits, setDigits] = useState(['', '', '', '', '', ''])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [resendBusy, setResendBusy] = useState(false)
+  const [devCode, setDevCode] = useState(state?.devCode ?? '')
   const [resendSecs, setResendSecs] = useState(30)
   const inputs = useRef<(HTMLInputElement | null)[]>([])
 
@@ -56,10 +58,13 @@ export function VerifyReturnScreen() {
       const res = await fetch('/api/v1/auth/otp/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: state!.identifier, code }),
+        body: JSON.stringify({ identifier: state!.identifier, code, intent: 'sign_in' }),
       })
-      const data = await res.json().catch(() => null) as { access_token?: string; refresh_token?: string; detail?: string } | null
-      if (!res.ok || !data?.access_token) throw new Error(data?.detail ?? 'Invalid code.')
+      const data = await res.json().catch(() => null) as { access_token?: string; refresh_token?: string; detail?: string | { message?: string } } | null
+      if (!res.ok || !data?.access_token) {
+        const detail = typeof data?.detail === 'string' ? data.detail : data?.detail?.message
+        throw new Error(detail ?? 'Invalid code.')
+      }
 
       // Update the verification timestamp — no PIN needed, device key is still valid
       setLastVerifiedAt(Date.now())
@@ -72,14 +77,34 @@ export function VerifyReturnScreen() {
   }
 
   const resend = async () => {
-    if (resendSecs > 0) return
-    setResendSecs(30)
+    if (resendSecs > 0 || resendBusy) return
     setError('')
-    await fetch('/api/v1/auth/otp/request', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier: state!.identifier }),
-    })
+    setResendBusy(true)
+    try {
+      const response = await fetch('/api/v1/auth/otp/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: state!.identifier, intent: 'sign_in' }),
+      })
+      const result = await response.json().catch(() => null) as {
+        _dev_code?: string
+        detail?: string | { message?: string }
+      } | null
+      if (!response.ok || !result) {
+        const detail = typeof result?.detail === 'string' ? result.detail : result?.detail?.message
+        throw new Error(detail ?? `Could not resend code (HTTP ${response.status}).`)
+      }
+      setDevCode(result._dev_code ?? '')
+      setDigits(['', '', '', '', '', ''])
+      inputs.current[0]?.focus()
+      setResendSecs(30)
+    } catch (e) {
+      setError(e instanceof TypeError
+        ? 'Could not connect to the verification service. Check your connection and try again.'
+        : e instanceof Error ? e.message : 'Could not resend verification code.')
+    } finally {
+      setResendBusy(false)
+    }
   }
 
   return (
@@ -93,13 +118,15 @@ export function VerifyReturnScreen() {
 
         <h2 className="auth-heading">Enter your code</h2>
         <p className="auth-sub">
-          We sent a 6-digit code to <strong>{state?.identifier}</strong>.
+          {devCode
+            ? <>Development mode: no message was sent. Use the test code below for <strong>{state?.identifier}</strong>.</>
+            : <>We sent a 6-digit code to <strong>{state?.identifier}</strong>.</>}
         </p>
 
-        {state?.devCode && (
+        {devCode && (
           <div className="auth-dev-code">
             <span>Dev code</span>
-            <strong>{state.devCode}</strong>
+            <strong>{devCode}</strong>
           </div>
         )}
 
@@ -107,6 +134,7 @@ export function VerifyReturnScreen() {
           {digits.map((d, i) => (
             <input
               key={i}
+              aria-label={`Verification code digit ${i + 1}`}
               ref={el => { inputs.current[i] = el }}
               value={d}
               onChange={e => handleChange(i, e.target.value)}
@@ -132,7 +160,7 @@ export function VerifyReturnScreen() {
         <p className="auth-switch">
           {resendSecs > 0
             ? `Resend in ${resendSecs}s`
-            : <button onClick={resend} className="auth-link">Resend code</button>
+            : <button onClick={resend} className="auth-link" disabled={resendBusy}>{resendBusy ? 'Sending…' : 'Resend code'}</button>
           }
         </p>
       </div>

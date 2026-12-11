@@ -1,6 +1,7 @@
 """SQLAlchemy ORM models for Pockiva.
 
-All money is stored as integer cents (bigint). No floats.
+All money is stored as integer currency minor units (bigint). Legacy field
+names ending in ``_cents`` are retained for API and database compatibility.
 Fields ending _enc are ciphertext bytes in privacy mode.
 Uses portable types (no PostgreSQL-specific dialects) so SQLite works for local dev.
 """
@@ -9,6 +10,7 @@ import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -17,7 +19,6 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
-    JSON,
     LargeBinary,
     SmallInteger,
     String,
@@ -36,11 +37,15 @@ def _uuid() -> str:
     return str(uuid.uuid4())
 
 
-AccountKind = Enum("wallet", "savings", "envelope", name="account_kind")
+def _audit_id() -> int:
+    return uuid.uuid4().int >> 96
+
+
+AccountKind = Enum("wallet", "savings", "envelope", name="account_kind", native_enum=False)
 EntryKind = Enum(
     "deposit", "allocate", "release", "spend", "save", "unsave",
     "loan_received", "loan_payment",
-    name="entry_kind",
+    name="entry_kind", native_enum=False,
 )
 
 
@@ -53,8 +58,11 @@ class User(Base):
     display_name: Mapped[str | None] = mapped_column(Text)
     country: Mapped[str] = mapped_column(String(2), nullable=False, default="KE")
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="KES")
+    base_currency: Mapped[str] = mapped_column(String(3), nullable=False, default="KES")
     locale: Mapped[str] = mapped_column(Text, nullable=False, default="en")
+    timezone: Mapped[str] = mapped_column(Text, nullable=False, default="Africa/Nairobi")
     plan_tier: Mapped[str] = mapped_column(Text, nullable=False, default="free")
+    loan_creation_epoch: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
     deleted_at: Mapped[datetime | None] = mapped_column()
     suspended_at: Mapped[datetime | None] = mapped_column()
@@ -65,6 +73,29 @@ class User(Base):
 
     __table_args__ = (
         Index("users_email_lower", func.lower(email), unique=True),
+    )
+
+
+class AdminMember(Base):
+    __tablename__ = "admin_members"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    email: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    role: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="invited")
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), unique=True)
+    invited_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('super_admin','support_admin','finance_admin','compliance_admin')",
+            name="ck_admin_members_role",
+        ),
+        CheckConstraint(
+            "status IN ('invited','active','revoked')",
+            name="ck_admin_members_status",
+        ),
     )
 
 
@@ -97,6 +128,12 @@ class Account(Base):
     balance_cents: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     funded_cents: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     spent_cents: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    rollover_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="carry")
+    rollover_target_id: Mapped[str | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL")
+    )
+    period_month: Mapped[str | None] = mapped_column(String(7))
+    rollover_applied_month: Mapped[str | None] = mapped_column(String(7))
     lock_until: Mapped[date | None] = mapped_column(Date)
     archived_at: Mapped[datetime | None] = mapped_column()
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -112,6 +149,40 @@ class Account(Base):
         CheckConstraint("balance_cents >= 0", name="ck_account_balance_cents"),
         CheckConstraint("funded_cents >= 0", name="ck_account_funded_cents"),
         CheckConstraint("spent_cents >= 0", name="ck_account_spent_cents"),
+        CheckConstraint(
+            "rollover_mode IN ('carry', 'savings_goal')",
+            name="ck_account_rollover_mode",
+        ),
+    )
+
+
+class TemplateApplication(Base):
+    __tablename__ = "template_applications"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    result: Mapped[dict] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "idempotency_key", name="uq_template_application_key"),
+    )
+
+
+class LoanCreation(Base):
+    __tablename__ = "loan_creations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    result: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "idempotency_key", name="uq_loan_creation_key"),
     )
 
 
@@ -150,6 +221,7 @@ class Loan(Base):
     total_repay_cents: Mapped[int] = mapped_column(BigInteger, nullable=False)
     owed_cents: Mapped[int] = mapped_column(BigInteger, nullable=False)
     monthly_cents: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    annual_interest_rate_bps: Mapped[int | None] = mapped_column(Integer)
     due_day: Mapped[int | None] = mapped_column(SmallInteger)
     created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
 
@@ -160,7 +232,31 @@ class Loan(Base):
         CheckConstraint("total_repay_cents >= borrowed_cents", name="ck_loan_repay_gte_borrowed"),
         CheckConstraint("owed_cents >= 0", name="ck_loan_owed_non_negative"),
         CheckConstraint("monthly_cents >= 0", name="ck_loan_monthly_non_negative"),
+        CheckConstraint(
+            "annual_interest_rate_bps IS NULL OR annual_interest_rate_bps BETWEEN 0 AND 100000",
+            name="ck_loan_annual_interest_rate_bps",
+        ),
         CheckConstraint("due_day BETWEEN 1 AND 31", name="ck_loan_due_day"),
+    )
+
+
+class Bill(Base):
+    __tablename__ = "bills"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    name_enc: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    amount_cents: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    due_date: Mapped[date] = mapped_column(Date, nullable=False)
+    envelope_id: Mapped[str | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"))
+    paid_at: Mapped[datetime | None] = mapped_column()
+    idempotency_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint("amount_cents > 0", name="ck_bill_amount_positive"),
+        Index("ix_bills_user_due_date", "user_id", "due_date"),
+        UniqueConstraint("user_id", "idempotency_key", name="uq_bills_user_idempotency"),
     )
 
 
@@ -211,12 +307,13 @@ class Payment(Base):
 class AuditLog(Base):
     __tablename__ = "audit_log"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True, default=_audit_id)
     actor_type: Mapped[str] = mapped_column(Text, nullable=False)
     actor_id: Mapped[str | None] = mapped_column(String(36))
     action: Mapped[str] = mapped_column(Text, nullable=False)
     object_type: Mapped[str | None] = mapped_column(Text)
     object_id: Mapped[str | None] = mapped_column(String(36))
+    note: Mapped[str | None] = mapped_column(Text)
     ip: Mapped[str | None] = mapped_column(Text)
     at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
 
@@ -239,6 +336,24 @@ class NotificationPref(Base):
     )
 
 
+class InAppNotification(Base):
+    __tablename__ = "in_app_notifications"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    dedupe_key: Mapped[str | None] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
+    read_at: Mapped[datetime | None] = mapped_column()
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "dedupe_key", name="uq_in_app_notification_dedupe"),
+        Index("ix_in_app_notifications_user_created", "user_id", "created_at"),
+    )
+
+
 class Consent(Base):
     __tablename__ = "consents"
 
@@ -247,6 +362,21 @@ class Consent(Base):
     purpose: Mapped[str] = mapped_column(Text, nullable=False)
     granted_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
     withdrawn_at: Mapped[datetime | None] = mapped_column()
+
+
+class RecoveryKey(Base):
+    __tablename__ = "recovery_keys"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    encrypted_key: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    consented_at: Mapped[datetime] = mapped_column(nullable=False)
+    consent_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    last_sent_at: Mapped[datetime | None] = mapped_column()
+    created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now(), onupdate=func.now())
 
 
 class Goal(Base):

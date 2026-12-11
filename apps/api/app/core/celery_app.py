@@ -11,6 +11,7 @@ celery_app = Celery(
         "app.workers.notifications",
         "app.workers.dunning",
         "app.workers.integrity",
+        "app.workers.rollover",
     ],
 )
 
@@ -35,29 +36,31 @@ celery_app.conf.beat_schedule = {
         "task": "app.workers.dunning.process_expired_subscriptions",
         "schedule": crontab(minute=5),
     },
-    # Payday routine reminder: 08:00 EAT on the 1st of each month
+    # Check hourly and send at 08:00 on the user's first local day of month.
     "payday-reminder": {
         "task": "app.workers.notifications.send_payday_reminders",
-        "schedule": crontab(hour=8, minute=0, day_of_month=1),
+        "schedule": crontab(minute=0),
     },
-    # Low-envelope nudge: daily at 09:00 EAT
+    "monthly-envelope-rollover": {
+        "task": "app.workers.rollover.apply_monthly_envelope_rollovers",
+        # Check each user's local month boundary; the service is idempotent.
+        "schedule": crontab(minute=0),
+    },
+    # Daily nudges are filtered by each user's local hour.
     "low-envelope-nudge": {
         "task": "app.workers.notifications.send_low_envelope_nudges",
-        "schedule": crontab(hour=9, minute=0),
+        "schedule": crontab(minute=0),
     },
-    # Loan due reminder: daily at 08:30 EAT
     "loan-due-reminder": {
         "task": "app.workers.notifications.send_loan_due_reminders",
-        "schedule": crontab(hour=8, minute=30),
+        "schedule": crontab(minute=0),
     },
-    # Savings lock ending: daily at 09:00 EAT
     "savings-lock-ending": {
         "task": "app.workers.notifications.send_savings_lock_reminders",
-        "schedule": crontab(hour=9, minute=0),
+        "schedule": crontab(minute=0),
     },
-    # Subscription renewal reminder: daily at 10:00 EAT
     "sub-renewal-reminder": {
         "task": "app.workers.notifications.send_renewal_reminders",
-        "schedule": crontab(hour=10, minute=0),
+        "schedule": crontab(minute=0),
     },
 }

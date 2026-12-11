@@ -1,9 +1,7 @@
 """Nightly ledger integrity check.
 
-Invariant: bank_balance = wallet + Σ envelopes + savings
-bank_balance is derived as the sum of all deposit entries minus all spend entries
-for the user (the true external balance). We compare it against the sum of all
-account balances.
+Recorded inflows minus external outflows must equal the sum of active account
+balances. Internal transfers between wallet, savings, and envelopes net to zero.
 """
 from __future__ import annotations
 
@@ -36,31 +34,29 @@ def check_ledger_invariant(self) -> dict:  # type: ignore[override]
                 )
             ) or 0
 
-            # True bank balance from ledger: deposits in - spends out
-            deposits = db.scalar(
+            # External inflows and outflows; internal transfers do not affect this total.
+            inflows = db.scalar(
                 select(func.coalesce(func.sum(LedgerEntry.amount_cents), 0)).where(
                     LedgerEntry.user_id == user.id,
-                    LedgerEntry.kind == "deposit",
+                    LedgerEntry.kind.in_(("deposit", "loan_received")),
                 )
             ) or 0
 
-            spends = db.scalar(
+            outflows = db.scalar(
                 select(func.coalesce(func.sum(LedgerEntry.amount_cents), 0)).where(
                     LedgerEntry.user_id == user.id,
-                    LedgerEntry.kind == "spend",
+                    LedgerEntry.kind.in_(("spend", "loan_payment")),
                 )
             ) or 0
 
-            # Loan payments reduce owed but also leave the wallet — they are
-            # internal transfers, so bank_balance = deposits - spends holds.
-            bank_balance = deposits - spends
+            ledger_balance = inflows - outflows
 
-            if bank_balance != total_balance:
-                delta = bank_balance - total_balance
+            if ledger_balance != total_balance:
+                delta = ledger_balance - total_balance
                 violations.append({
                     "user_id": user.id,
-                    "bank_balance": bank_balance,
-                    "total_balance": total_balance,
+                    "ledger_balance": ledger_balance,
+                    "account_balance": total_balance,
                     "delta": delta,
                 })
                 db.add(AuditLog(
@@ -70,11 +66,11 @@ def check_ledger_invariant(self) -> dict:  # type: ignore[override]
                     object_id=user.id,
                 ))
                 log.error(
-                    "integrity_violation",
-                    user_id=user.id,
-                    bank_balance=bank_balance,
-                    total_balance=total_balance,
-                    delta=delta,
+                    "integrity_violation user_id=%s ledger_balance=%s account_balance=%s delta=%s",
+                    user.id,
+                    ledger_balance,
+                    total_balance,
+                    delta,
                 )
 
         db.commit()
@@ -83,10 +79,10 @@ def check_ledger_invariant(self) -> dict:  # type: ignore[override]
         _alert_admin(violations)
 
     log.info(
-        "integrity_check_complete",
-        users_checked=len(users),
-        violations=len(violations),
-        ran_at=datetime.now(UTC).isoformat(),
+        "integrity_check_complete users_checked=%s violations=%s ran_at=%s",
+        len(users),
+        len(violations),
+        datetime.now(UTC).isoformat(),
     )
     return {"users_checked": len(users), "violations": len(violations)}
 
@@ -106,5 +102,5 @@ def _alert_admin(violations: list[dict]) -> None:
             [admin_phone],
             sender_id=settings.at_sender_id,
         )
-    except Exception as exc:
-        log.error("admin_alert_failed", error=str(exc))
+    except Exception:
+        log.exception("admin_alert_failed")

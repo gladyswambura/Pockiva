@@ -105,6 +105,27 @@ export async function setMeta(key: string, value: unknown): Promise<void> {
   await db.put('meta', { key, value })
 }
 
+export async function deleteMeta(key: string): Promise<void> {
+  const db = await getDb()
+  await db.delete('meta', key)
+}
+
+export async function clearLocalData(): Promise<void> {
+  const db = await getDb()
+  const stores = ['envelopes', 'ledger', 'loans', 'goals', 'routine', 'meta', 'offline_queue'] as const
+  const tx = db.transaction(stores, 'readwrite')
+  await Promise.all(stores.map(store => tx.objectStore(store).clear()))
+  await tx.done
+}
+
+export async function clearLocalUserData(): Promise<void> {
+  const db = await getDb()
+  const stores = ['envelopes', 'ledger', 'loans', 'goals', 'routine', 'offline_queue'] as const
+  const tx = db.transaction(stores, 'readwrite')
+  await Promise.all(stores.map(store => tx.objectStore(store).clear()))
+  await tx.done
+}
+
 // ── Envelope helpers ──────────────────────────────────────────
 
 export async function getAllEnvelopes(): Promise<LocalEnvelope[]> {

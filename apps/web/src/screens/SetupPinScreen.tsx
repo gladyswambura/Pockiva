@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { setMeta } from '@/lib/db'
 import { useStore } from '@/store'
@@ -19,7 +19,7 @@ export function SetupPinScreen() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const press = async (key: string) => {
+  const press = useCallback(async (key: string) => {
     if (busy) return
     setError('')
 
@@ -69,13 +69,26 @@ export function SetupPinScreen() {
       setFirstPin('')
       setPin('')
     } finally { setBusy(false) }
-  }
+  }, [busy, pin, phase, firstPin, setDek, setWrappedDek, setDeviceKey, navigate, state?.name])
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return
+      if (/^[0-9]$/.test(event.key) || event.key === 'Backspace') {
+        event.preventDefault()
+        void press(event.key === 'Backspace' ? '⌫' : event.key)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [press])
 
   const dots = Array.from({ length: PIN_LENGTH }, (_, i) => i < pin.length)
   const keys = ['1','2','3','4','5','6','7','8','9','','0','⌫']
 
   return (
-    <div className="pin-page">
+    <div className="pin-page pin-setup-page">
+      <div className="pin-setup-card">
       <button className="auth-back-btn" onClick={() => navigate(-1)} aria-label="Go back">← Back</button>
 
       <div className="pin-page__top">
@@ -87,13 +100,13 @@ export function SetupPinScreen() {
         </h1>
         <p className="pin-page__sub">
           {phase === 'create'
-            ? 'Your PIN locks your envelope names and notes.'
+            ? 'Choose 4 digits to unlock your encrypted envelope names on this device. Signing in may also require a verification code.'
             : 'Enter the same PIN again to confirm.'}
         </p>
 
         {error && <p className="auth-error" role="alert" style={{ textAlign: 'center' }}>{error}</p>}
 
-        <div className="pin-dots" aria-label={`${pin.length} of ${PIN_LENGTH} digits entered`}>
+        <div className="pin-dots" role="status" aria-live="polite" aria-label={`${pin.length} of ${PIN_LENGTH} digits entered`}>
           {dots.map((filled, i) => (
             <div key={i} className={`pin-dot${filled ? ' pin-dot--filled' : ''}`} />
           ))}
@@ -118,6 +131,7 @@ export function SetupPinScreen() {
       </div>
 
       {busy && <p className="pin-page__saving">Setting up…</p>}
+      </div>
     </div>
   )
 }

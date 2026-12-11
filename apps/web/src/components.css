@@ -453,19 +453,25 @@
 .view-toggle__btn:active { opacity: .8; }
 
 /* ── Envelope table (wide) ──────────────────────────────────── */
-.envelope-table-wrap { overflow-x: auto; border-radius: var(--radius-card); box-shadow: var(--shadow-card); background: var(--color-surface); }
-.envelope-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.envelope-table-wrap { overflow-x: auto; border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface); }
+.envelope-table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 14px; }
 .envelope-table th {
-  text-align: left; padding: 12px 16px; font-size: 11px; font-weight: 700;
+  text-align: left; padding: 15px 18px; font-size: 11px; font-weight: 700;
   text-transform: uppercase; letter-spacing: .05em; color: var(--color-text-muted);
-  border-bottom: 1px solid var(--color-border); white-space: nowrap;
+  border-bottom: 1px solid var(--color-border); background: var(--color-bg); white-space: nowrap;
 }
-.envelope-table td { padding: 14px 16px; border-bottom: 1px solid var(--color-border); }
+.envelope-table th.ta-right { text-align: right; }
+.envelope-table td { padding: 16px 18px; border-bottom: 1px solid var(--color-border); }
 .envelope-table tbody tr:last-child td { border-bottom: none; }
 .envelope-table__row { cursor: pointer; }
-.envelope-table__row:hover { background: var(--color-bg); }
-.envelope-table__name { display: flex; align-items: center; gap: 10px; font-weight: 600; }
-.envelope-table__dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.envelope-table__row:hover, .envelope-table__row:focus-within { background: var(--color-bg); }
+.envelope-table__name {
+  display: inline-flex; align-items: center; gap: 12px; padding: 0; border: 0;
+  background: none; color: var(--color-text); text-align: left; font: inherit; font-weight: 700; cursor: pointer;
+}
+.envelope-table__name small { display: block; margin-top: 3px; color: var(--color-text-muted); font-size: 12px; font-weight: 400; }
+.envelope-table__dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+.envelope-table__available { font-weight: 700; color: var(--color-primary); }
 
 /* ── Fund-all list ──────────────────────────────────────────── */
 .fundall-list { display: flex; flex-direction: column; gap: 8px; max-height: 40vh; overflow-y: auto; }

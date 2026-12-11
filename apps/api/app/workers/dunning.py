@@ -81,5 +81,9 @@ def process_expired_subscriptions(self) -> dict:  # type: ignore[override]
 
         db.commit()
 
-    log.info("dunning_complete", moved_to_grace=moved_to_grace, expired=expired)
+    log.info(
+        "dunning_complete moved_to_grace=%s expired=%s",
+        moved_to_grace,
+        expired,
+    )
     return {"moved_to_grace": moved_to_grace, "expired": expired}

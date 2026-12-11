@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 30
+    recovery_escrow_key: str = ""
 
     otp_expire_minutes: int = 10
     otp_max_attempts: int = 5
@@ -46,8 +47,7 @@ class Settings(BaseSettings):
 
     # Admin alerts
     admin_alert_phone: str = ""
-    # Comma-separated user IDs permitted to use the admin API.
-    admin_user_ids: str = ""
+    super_admin_email: str = "gladyswahito7@gmail.com"
 
 
 settings = Settings()

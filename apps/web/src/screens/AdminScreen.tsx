@@ -1,10 +1,27 @@
-import { useCallback, useEffect, useState } from 'react'
-import { clearTokens, setTokens } from '@/lib/api'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  Activity, ArrowDownToLine, ArrowUpRight, BadgeDollarSign, BarChart3, Check,
+  ChevronDown, ChevronLeft, ChevronRight, CircleAlert, ClipboardList, CreditCard,
+  LogOut, Mail, Menu, Search, ShieldCheck, ShieldUser, Users, X,
+} from 'lucide-react'
+import './AdminScreen.css'
 
-type Section = 'overview' | 'users' | 'billing' | 'plans' | 'partners' | 'support' | 'content' | 'flags' | 'health' | 'audit' | 'team'
+type AdminSection = 'overview' | 'users' | 'billing' | 'audit' | 'team'
+type AdminRole = 'super_admin' | 'support_admin' | 'finance_admin' | 'compliance_admin'
+type AdminStatus = 'invited' | 'active' | 'revoked'
+
+interface AdminProfile {
+  id: string
+  email: string
+  display_name: string | null
+  role: AdminRole
+  role_label: string
+  capabilities: AdminSection[]
+}
 
 interface Metrics {
   total_users: number
+  new_this_week: number
   active_paying: number
   trialing: number
   churned_30d: number
@@ -12,143 +29,14 @@ interface Metrics {
 }
 
 interface AuditItem {
-  id: string
+  id: string | number
   actor_type: string
-  actor_id: string
+  actor_id: string | null
   action: string
-  object_type: string
-  object_id: string
+  object_type: string | null
+  object_id: string | null
+  note: string | null
   at: string
-}
-
-async function adminFetch<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
-  const token = localStorage.getItem('access_token')
-  const res = await fetch(`/admin/v1${path}`, {
-    method,
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  })
-  if (!res.ok) {
-    const b = await res.json().catch(() => null) as { detail?: string } | null
-    throw new Error(typeof b?.detail === 'string' ? b.detail : `Request failed (HTTP ${res.status})`)
-  }
-  return res.json() as Promise<T>
-}
-
-function fmtKes(cents: number) {
-  return `KES ${(cents / 100).toLocaleString('en-KE', { maximumFractionDigits: 0 })}`
-}
-
-const NAV: { id: Section; label: string; icon: string }[] = [
-  { id: 'overview', label: 'Overview',          icon: '▦' },
-  { id: 'users',    label: 'Users',              icon: '👤' },
-  { id: 'billing',  label: 'Billing',            icon: '💳' },
-  { id: 'plans',    label: 'Plans & pricing',    icon: '🏷' },
-  { id: 'partners', label: 'Partners',           icon: '🤝' },
-  { id: 'support',  label: 'Support',            icon: '🎧' },
-  { id: 'content',  label: 'Content',            icon: '✏️' },
-  { id: 'flags',    label: 'Feature flags',      icon: '🚩' },
-  { id: 'health',   label: 'System health',      icon: '💚' },
-  { id: 'audit',    label: 'Audit log',          icon: '📋' },
-  { id: 'team',     label: 'Admin team',         icon: '🔑' },
-]
-
-const PAGE_TITLES: Record<Section, string> = {
-  overview: 'Overview',
-  users:    'Users',
-  billing:  'Billing',
-  plans:    'Plans & pricing',
-  partners: 'Partners',
-  support:  'Support',
-  content:  'Content',
-  flags:    'Feature flags',
-  health:   'System health',
-  audit:    'Audit log',
-  team:     'Admin team',
-}
-
-// ── Stub panel ───────────────────────────────────────────────────────────────
-function StubPanel({ title, description }: { title: string; description: string }) {
-  return (
-    <div className="adm-stub">
-      <div className="adm-stub__icon">🚧</div>
-      <h2>{title}</h2>
-      <p>{description}</p>
-    </div>
-  )
-}
-
-// ── Overview panel ───────────────────────────────────────────────────────────
-function OverviewPanel({ metrics, audit, onRefresh }: {
-  metrics: Metrics | null
-  audit: AuditItem[]
-  onRefresh: () => void
-}) {
-  const cards = [
-    { label: 'Total users',       value: metrics?.total_users.toLocaleString() ?? '—' },
-    { label: 'New this week',     value: '—' },
-    { label: 'Active (7 days)',   value: '—' },
-    { label: 'Plus subscribers',  value: metrics?.active_paying.toLocaleString() ?? '—' },
-    { label: 'MRR',               value: metrics ? fmtKes(metrics.mrr_cents) : '—' },
-    { label: 'Trial → paid %',    value: metrics ? `${metrics.trialing} trialing` : '—' },
-  ]
-
-  return (
-    <div className="adm-overview">
-      <div className="adm-metric-row">
-        {cards.map(c => (
-          <article key={c.label} className="adm-metric-card">
-            <span className="adm-metric-card__label">{c.label}</span>
-            <strong className="adm-metric-card__value">{c.value}</strong>
-          </article>
-        ))}
-      </div>
-
-      <div className="adm-charts-row">
-        <div className="adm-chart-card">
-          <div className="adm-section-head"><span>Signups · last 30 days</span></div>
-          <div className="adm-chart-placeholder">Chart coming soon</div>
-        </div>
-        <div className="adm-chart-card">
-          <div className="adm-section-head"><span>Plan mix</span></div>
-          <div className="adm-chart-placeholder">Chart coming soon</div>
-        </div>
-      </div>
-
-      <div className="adm-panel">
-        <div className="adm-section-head">
-          <span>Needs attention</span>
-          <button className="adm-text-btn" onClick={onRefresh}>Refresh</button>
-        </div>
-        <p className="adm-muted">No items need attention right now.</p>
-      </div>
-
-      <div className="adm-panel">
-        <div className="adm-section-head"><span>Recent admin activity</span></div>
-        {audit.length === 0
-          ? <p className="adm-muted">No admin actions recorded yet.</p>
-          : (
-            <table className="adm-table">
-              <thead>
-                <tr><th>Time</th><th>Action</th><th>Target</th></tr>
-              </thead>
-              <tbody>
-                {audit.slice(0, 8).map(r => (
-                  <tr key={r.id}>
-                    <td>{new Date(r.at).toLocaleString()}</td>
-                    <td style={{ textTransform: 'capitalize' }}>{r.action.replace(/_/g, ' ')}</td>
-                    <td className="adm-muted">{r.object_type} · {r.object_id.slice(0, 8)}…</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-      </div>
-    </div>
-  )
 }
 
 interface UserRow {
@@ -165,496 +53,889 @@ interface UserRow {
   entry_count: number
 }
 
-function maskEmail(email: string | null) {
-  if (!email) return '—'
-  const [local, domain] = email.split('@')
-  if (!domain) return email
-  return `${local.charAt(0)}***${local.charAt(local.length - 1)}@${domain}`
+interface AdminMember {
+  id: string
+  email: string
+  role: AdminRole
+  status: AdminStatus
+  created_at: string
 }
 
-// ── Users panel ──────────────────────────────────────────────────────────────
+const ACCESS_KEY = 'pockiva_admin_access_token'
+const REFRESH_KEY = 'pockiva_admin_refresh_token'
+const PAGE_SIZE = 25
+
+const ROLE_LABELS: Record<AdminRole, string> = {
+  super_admin: 'Super admin',
+  support_admin: 'Support',
+  finance_admin: 'Finance',
+  compliance_admin: 'Compliance',
+}
+
+const ROLE_DESCRIPTIONS: Record<Exclude<AdminRole, 'super_admin'>, string> = {
+  support_admin: 'User summaries, account suspension and audit history',
+  finance_admin: 'Aggregate subscription metrics and complimentary-month grants',
+  compliance_admin: 'Aggregate metrics and read-only audit history',
+}
+
+const SECTIONS: {
+  id: AdminSection
+  label: string
+  description: string
+  icon: typeof BarChart3
+}[] = [
+  { id: 'overview', label: 'Overview', description: 'Platform snapshot', icon: BarChart3 },
+  { id: 'users', label: 'Users', description: 'Accounts and support actions', icon: Users },
+  { id: 'billing', label: 'Billing', description: 'Subscription operations', icon: CreditCard },
+  { id: 'audit', label: 'Audit log', description: 'Recorded admin activity', icon: ClipboardList },
+  { id: 'team', label: 'Admin team', description: 'Invites and role access', icon: ShieldCheck },
+]
+
+class AdminApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+    this.name = 'AdminApiError'
+  }
+}
+
+function getErrorMessage(body: unknown, fallback: string): string {
+  if (!body || typeof body !== 'object') return fallback
+  const record = body as Record<string, unknown>
+  const detail = record.detail
+  if (typeof detail === 'string') return detail
+  if (detail && typeof detail === 'object') {
+    const message = (detail as Record<string, unknown>).message
+    if (typeof message === 'string') return message
+  }
+  const error = record.error
+  if (error && typeof error === 'object') {
+    const message = (error as Record<string, unknown>).message
+    if (typeof message === 'string') return message
+  }
+  return fallback
+}
+
+function setAdminTokens(access: string, refresh: string) {
+  localStorage.setItem(ACCESS_KEY, access)
+  localStorage.setItem(REFRESH_KEY, refresh)
+}
+
+function clearAdminTokens() {
+  localStorage.removeItem(ACCESS_KEY)
+  localStorage.removeItem(REFRESH_KEY)
+}
+
+let refreshInFlight: Promise<boolean> | null = null
+
+async function refreshAdminTokens(): Promise<boolean> {
+  if (refreshInFlight) return refreshInFlight
+  const refreshToken = localStorage.getItem(REFRESH_KEY)
+  if (!refreshToken) return false
+  refreshInFlight = (async () => {
+    try {
+      const response = await fetch('/api/v1/auth/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      })
+      if (!response.ok) return false
+      const tokens = await response.json() as { access_token: string; refresh_token: string }
+      setAdminTokens(tokens.access_token, tokens.refresh_token)
+      return true
+    } finally {
+      refreshInFlight = null
+    }
+  })()
+  return refreshInFlight
+}
+
+async function adminFetch<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const send = () => {
+    const token = localStorage.getItem(ACCESS_KEY)
+    return fetch(`/admin/v1${path}`, {
+      method,
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    })
+  }
+
+  let response = await send()
+  if (response.status === 401 && await refreshAdminTokens()) response = await send()
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null)
+    throw new AdminApiError(getErrorMessage(payload, `Request failed (HTTP ${response.status}).`), response.status)
+  }
+  return response.json() as Promise<T>
+}
+
+function kes(cents: number | null | undefined): string {
+  if (cents == null) return '—'
+  return `KES ${(cents / 100).toLocaleString('en-KE', { maximumFractionDigits: 0 })}`
+}
+
+function dateTime(value: string): string {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('en-KE', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })
+}
+
+function initials(value: string): string {
+  return value.trim().split(/\s+/).slice(0, 2).map(part => part[0] ?? '').join('').toUpperCase() || 'A'
+}
+
+function StateBadge({ value }: { value: string }) {
+  const style = value === 'active' ? 'success' : value === 'invited' || value === 'trial' ? 'warning' : 'neutral'
+  return <span className={`ad-badge ad-badge--${style}`}>{value.replace(/_/g, ' ')}</span>
+}
+
+function MetricCard({
+  label, value, note, icon: Icon, tone,
+}: {
+  label: string
+  value: string
+  note: string
+  icon: typeof Users
+  tone: 'navy' | 'gold' | 'green' | 'blue'
+}) {
+  return (
+    <article className="ad-metric-card">
+      <div className={`ad-metric-icon ad-metric-icon--${tone}`}><Icon size={18} strokeWidth={2} /></div>
+      <span className="ad-metric-label">{label}</span>
+      <strong className="ad-metric-value">{value}</strong>
+      <span className="ad-metric-note">{note}</span>
+    </article>
+  )
+}
+
+function OverviewPanel({
+  metrics, audit, loading, canReadAudit, onRefresh,
+}: {
+  metrics: Metrics | null
+  audit: AuditItem[]
+  loading: boolean
+  canReadAudit: boolean
+  onRefresh: () => void
+}) {
+  const cards = [
+    { label: 'Total customers', value: metrics?.total_users.toLocaleString() ?? '—', note: 'All active accounts', icon: Users, tone: 'navy' as const },
+    { label: 'New this week', value: metrics?.new_this_week.toLocaleString() ?? '—', note: 'Last 7 days', icon: ArrowUpRight, tone: 'blue' as const },
+    { label: 'Paid subscribers', value: metrics?.active_paying.toLocaleString() ?? '—', note: 'Current subscriptions', icon: CreditCard, tone: 'green' as const },
+    { label: 'Trialing', value: metrics?.trialing.toLocaleString() ?? '—', note: 'Active trials', icon: Activity, tone: 'gold' as const },
+    { label: 'Monthly revenue', value: kes(metrics?.mrr_cents), note: 'From recorded payments', icon: BadgeDollarSign, tone: 'navy' as const },
+    { label: 'Churned', value: metrics?.churned_30d.toLocaleString() ?? '—', note: 'Last 30 days', icon: ArrowDownToLine, tone: 'blue' as const },
+  ]
+
+  return (
+    <div className="ad-page-stack">
+      <section className="ad-metric-grid" aria-label="Platform metrics">
+        {cards.map(card => (
+          <MetricCard key={card.label} {...card} />
+        ))}
+      </section>
+
+      <section className="ad-panel ad-snapshot">
+        <div className="ad-panel-heading">
+          <div>
+            <p className="ad-eyebrow">PLATFORM SNAPSHOT</p>
+            <h2>At a glance</h2>
+          </div>
+          <button className="ad-button ad-button--quiet" onClick={onRefresh} disabled={loading}>
+            <Activity size={16} /> {loading ? 'Refreshing…' : 'Refresh'}
+          </button>
+        </div>
+        <div className="ad-snapshot-grid">
+          <div className="ad-snapshot-item">
+            <span className="ad-snapshot-dot ad-snapshot-dot--green" />
+            <div><strong>Customer data</strong><span>Envelope names are encrypted; transaction notes may not be</span></div>
+          </div>
+          <div className="ad-snapshot-item">
+            <span className="ad-snapshot-dot ad-snapshot-dot--gold" />
+            <div><strong>Admin access</strong><span>Invite-only accounts with role-based permissions</span></div>
+          </div>
+          <div className="ad-snapshot-item">
+            <span className="ad-snapshot-dot ad-snapshot-dot--blue" />
+            <div><strong>Last 30 days</strong><span>{metrics?.churned_30d ?? '—'} cancellations recorded</span></div>
+          </div>
+        </div>
+      </section>
+
+      {canReadAudit && (
+        <section className="ad-panel">
+          <div className="ad-panel-heading">
+            <div>
+              <p className="ad-eyebrow">ACCOUNTABILITY</p>
+              <h2>Recent admin activity</h2>
+            </div>
+            <span className="ad-inline-count">{audit.length} events</span>
+          </div>
+          <AuditTable items={audit.slice(0, 6)} />
+        </section>
+      )}
+    </div>
+  )
+}
+
+function AuditTable({ items }: { items: AuditItem[] }) {
+  if (items.length === 0) {
+    return (
+      <div className="ad-empty-state">
+        <ClipboardList size={22} />
+        <span>No admin actions recorded yet.</span>
+      </div>
+    )
+  }
+  return (
+    <div className="ad-table-wrap">
+      <table className="ad-table">
+        <thead><tr><th>Activity</th><th>Administrator</th><th>Target</th><th>Time</th></tr></thead>
+        <tbody>
+          {items.map(item => (
+            <tr key={item.id}>
+              <td>
+                <span className="ad-activity-name">{item.action.replace(/_/g, ' ')}</span>
+                {item.note && <small className="ad-audit-note">{item.note}</small>}
+              </td>
+              <td>{item.actor_id ? `${item.actor_id.slice(0, 8)}…` : 'System'}</td>
+              <td>{item.object_type ? `${item.object_type}${item.object_id ? ` · ${item.object_id.slice(0, 8)}…` : ''}` : '—'}</td>
+              <td className="ad-nowrap">{dateTime(item.at)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 function UsersPanel() {
-  const [users, setUsers]       = useState<UserRow[]>([])
-  const [total, setTotal]       = useState(0)
-  const [loading, setLoading]   = useState(true)
-  const [err, setErr]           = useState('')
-  const [search, setSearch]     = useState('')
-  const [actionBusy, setActionBusy] = useState<string | null>(null)
-  const [reasonModal, setReasonModal] = useState<{ userId: string; action: 'suspend' | 'reactivate' } | null>(null)
-  const [reason, setReason]     = useState('')
+  const [users, setUsers] = useState<UserRow[]>([])
+  const [total, setTotal] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [search, setSearch] = useState('')
+  const [query, setQuery] = useState('')
+  const [page, setPage] = useState(0)
+  const [actionBusy, setActionBusy] = useState(false)
+  const [reasonModal, setReasonModal] = useState<{ user: UserRow; action: 'suspend' | 'reactivate' } | null>(null)
+  const [reason, setReason] = useState('')
   const [selected, setSelected] = useState<UserRow | null>(null)
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setPage(0)
+      setQuery(search.trim())
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [search])
+
   const load = useCallback(async () => {
-    setLoading(true); setErr('')
+    setLoading(true)
+    setError('')
     try {
-      const data = await adminFetch<{ items: UserRow[]; total: number }>('/users?limit=100')
+      const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(page * PAGE_SIZE) })
+      if (query) params.set('q', query)
+      const data = await adminFetch<{ items: UserRow[]; total: number }>(`/users?${params}`)
       setUsers(data.items)
       setTotal(data.total)
-    } catch (e) { setErr(e instanceof Error ? e.message : 'Could not load users.') }
-    finally { setLoading(false) }
-  }, [])
+      if (selected) setSelected(data.items.find(user => user.id === selected.id) ?? null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load users.')
+    } finally {
+      setLoading(false)
+    }
+  }, [page, query, selected])
 
   useEffect(() => { void load() }, [load])
 
-  const doAction = async () => {
+  const performAction = async () => {
     if (!reasonModal || !reason.trim()) return
-    setActionBusy(reasonModal.userId)
+    setActionBusy(true)
+    setError('')
     try {
-      await adminFetch(`/users/${reasonModal.userId}/${reasonModal.action}`, 'POST', { reason: reason.trim() })
-      setReasonModal(null); setReason('')
+      await adminFetch(`/users/${reasonModal.user.id}/${reasonModal.action}`, 'POST', { reason: reason.trim() })
+      setReasonModal(null)
+      setReason('')
+      setSelected(null)
       await load()
-    } catch (e) { setErr(e instanceof Error ? e.message : 'Action failed.') }
-    finally { setActionBusy(null) }
-  }
-
-  const filtered = users.filter(u => {
-    if (!search.trim()) return true
-    const q = search.toLowerCase()
-    return (
-      u.id.toLowerCase().includes(q) ||
-      (u.display_name ?? '').toLowerCase().includes(q) ||
-      (u.email ?? '').toLowerCase().includes(q) ||
-      (u.phone_e164 ?? '').includes(q)
-    )
-  })
-
-  const statusChip = (s: string) => {
-    const map: Record<string, string> = {
-      active: '#E6F4EA|#1E7E34',
-      trial:  '#FEF3C7|#B45309',
-      suspended: '#FEE2E2|#C23232',
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not update this account.')
+    } finally {
+      setActionBusy(false)
     }
-    const [bg, color] = (map[s] ?? '#F0F2F7|#596781').split('|')
-    return <span style={{ background: bg, color, padding: '2px 9px', borderRadius: 999, fontSize: 11, fontWeight: 700, textTransform: 'capitalize' }}>{s}</span>
   }
 
-  if (selected) {
-    return (
-      <div className="adm-panel-page">
-        <div className="adm-panel">
-          <div className="adm-section-head">
-            <span>User profile</span>
-            <button className="adm-text-btn" onClick={() => setSelected(null)}>← Back to list</button>
-          </div>
-          <div className="adm-user-card">
-            {([
-              ['Name',       selected.display_name || '—'],
-              ['Email',      selected.email || '—'],
-              ['Phone',      selected.phone_e164 || '—'],
-              ['User ID',    selected.id],
-              ['Plan',       selected.plan_tier],
-              ['Status',     selected.status],
-              ['Signed up',  new Date(selected.created_at).toLocaleDateString()],
-              ['Envelopes',  String(selected.envelope_count) + ' (count only — names are encrypted)'],
-              ['Devices',    String(selected.device_count)],
-              ['Entries',    String(selected.entry_count)],
-            ] as [string, string][]).map(([label, val]) => (
-              <div key={label} className="adm-user-card__row">
-                <span className="adm-user-card__label">{label}</span>
-                <span style={{ fontSize: 13 }}>{val}</span>
-              </div>
-            ))}
-          </div>
-          <div style={{ display: 'flex', gap: 10, marginTop: 20 }}>
-            {selected.status !== 'suspended'
-              ? <button className="adm-btn-danger" disabled={!!actionBusy}
-                  onClick={() => { setReasonModal({ userId: selected.id, action: 'suspend' }); setReason('') }}>
-                  Suspend account
-                </button>
-              : <button className="adm-btn-success" disabled={!!actionBusy}
-                  onClick={() => { setReasonModal({ userId: selected.id, action: 'reactivate' }); setReason('') }}>
-                  Reactivate account
-                </button>
-            }
-          </div>
-        </div>
-        {reasonModal && (
-          <div className="adm-modal-overlay" onClick={() => setReasonModal(null)}>
-            <div className="adm-modal" onClick={e => e.stopPropagation()}>
-              <h3>{reasonModal.action === 'suspend' ? 'Suspend account' : 'Reactivate account'}</h3>
-              <p className="adm-muted" style={{ marginBottom: 12 }}>Type a reason. This is logged and cannot be deleted.</p>
-              <textarea className="adm-textarea" rows={3} value={reason} onChange={e => setReason(e.target.value)}
-                placeholder="e.g. Reported for abuse, ticket #1234" />
-              <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
-                <button className="adm-btn-primary" style={{ flex: 1 }} disabled={!reason.trim() || !!actionBusy} onClick={doAction}>
-                  {actionBusy ? 'Please wait…' : 'Confirm'}
-                </button>
-                <button className="adm-btn-ghost" style={{ flex: 1 }} onClick={() => setReasonModal(null)}>Cancel</button>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-    )
-  }
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
-    <div className="adm-panel-page">
-      {err && <p className="adm-error">{err}</p>}
-      <div className="adm-panel">
-        <div className="adm-section-head">
-          <span>All users <span className="adm-muted" style={{ fontWeight: 400 }}>({total})</span></span>
-          <button className="adm-text-btn" onClick={load}>Refresh</button>
+    <div className="ad-page-stack">
+      {error && <div className="ad-alert ad-alert--error"><CircleAlert size={18} />{error}</div>}
+      <section className="ad-panel">
+        <div className="ad-panel-heading ad-users-heading">
+          <div>
+            <p className="ad-eyebrow">CUSTOMER CARE</p>
+            <h2>{selected ? 'Customer details' : 'Customer accounts'}</h2>
+            <p className="ad-panel-subtitle">Sensitive envelope names, notes and balances are never shown.</p>
+          </div>
+          {selected
+            ? <button className="ad-button ad-button--quiet" onClick={() => setSelected(null)}><ChevronLeft size={16} /> All customers</button>
+            : <span className="ad-inline-count">{total.toLocaleString()} accounts</span>
+          }
         </div>
-        <p className="adm-muted" style={{ marginBottom: 14, fontSize: 12 }}>
-          Envelope names, notes and individual balances are never shown here.
-        </p>
-        <input className="adm-input" style={{ marginBottom: 14 }}
-          placeholder="Filter by name, email, phone or ID…"
-          value={search} onChange={e => setSearch(e.target.value)} />
-        {loading
-          ? <p className="adm-muted">Loading…</p>
-          : (
-            <div style={{ overflowX: 'auto' }}>
-              <table className="adm-table">
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Email</th>
-                    <th>Plan</th>
-                    <th>Status</th>
-                    <th>Signed up</th>
-                    <th>Envelopes</th>
-                    <th>Devices</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.length === 0
-                    ? <tr><td colSpan={8} className="adm-muted" style={{ textAlign: 'center', padding: 24 }}>No users found</td></tr>
-                    : filtered.map(u => (
-                      <tr key={u.id}>
-                        <td>
-                          <button className="adm-text-btn" style={{ padding: 0, textAlign: 'left' }} onClick={() => setSelected(u)}>
-                            {u.display_name || <span className="adm-muted">—</span>}
-                          </button>
-                        </td>
-                        <td className="adm-muted" style={{ fontSize: 12 }}>{maskEmail(u.email)}</td>
-                        <td><span className="adm-chip">{u.plan_tier}</span></td>
-                        <td>{statusChip(u.status)}</td>
-                        <td className="adm-muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
-                          {new Date(u.created_at).toLocaleDateString()}
-                        </td>
-                        <td className="adm-muted" style={{ textAlign: 'center' }}>{u.envelope_count}</td>
-                        <td className="adm-muted" style={{ textAlign: 'center' }}>{u.device_count}</td>
-                        <td>
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            <button className="adm-text-btn" onClick={() => setSelected(u)}>View</button>
-                            {u.status !== 'suspended'
-                              ? <button className="adm-text-btn" style={{ color: '#C23232' }}
-                                  disabled={actionBusy === u.id}
-                                  onClick={() => { setReasonModal({ userId: u.id, action: 'suspend' }); setReason('') }}>
-                                  Suspend
-                                </button>
-                              : <button className="adm-text-btn" style={{ color: '#1E7E34' }}
-                                  disabled={actionBusy === u.id}
-                                  onClick={() => { setReasonModal({ userId: u.id, action: 'reactivate' }); setReason('') }}>
-                                  Reactivate
-                                </button>
-                            }
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  }
-                </tbody>
-              </table>
+
+        {selected ? (
+          <div className="ad-user-detail">
+            <div className="ad-profile-header">
+              <div className="ad-profile-avatar">{initials(selected.display_name || selected.email || selected.id)}</div>
+              <div className="ad-profile-name">
+                <h3>{selected.display_name || 'Customer'}</h3>
+                <span>{selected.email || selected.phone_e164 || selected.id}</span>
+              </div>
+              <StateBadge value={selected.status} />
             </div>
-          )
-        }
-      </div>
-      {reasonModal && (
-        <div className="adm-modal-overlay" onClick={() => setReasonModal(null)}>
-          <div className="adm-modal" onClick={e => e.stopPropagation()}>
-            <h3>{reasonModal.action === 'suspend' ? 'Suspend account' : 'Reactivate account'}</h3>
-            <p className="adm-muted" style={{ marginBottom: 12 }}>Type a reason. This is logged and cannot be deleted.</p>
-            <textarea className="adm-textarea" rows={3} value={reason} onChange={e => setReason(e.target.value)}
-              placeholder="e.g. Reported for abuse, ticket #1234" />
-            <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
-              <button className="adm-btn-primary" style={{ flex: 1 }} disabled={!reason.trim() || !!actionBusy} onClick={doAction}>
-                {actionBusy ? 'Please wait…' : 'Confirm'}
-              </button>
-              <button className="adm-btn-ghost" style={{ flex: 1 }} onClick={() => setReasonModal(null)}>Cancel</button>
+            <dl className="ad-detail-grid">
+              <div><dt>Plan</dt><dd>{selected.plan_tier}</dd></div>
+              <div><dt>Joined</dt><dd>{dateTime(selected.created_at)}</dd></div>
+              <div><dt>Envelopes</dt><dd>{selected.envelope_count}</dd></div>
+              <div><dt>Devices</dt><dd>{selected.device_count}</dd></div>
+              <div><dt>Ledger entries</dt><dd>{selected.entry_count}</dd></div>
+              <div><dt>Account ID</dt><dd className="ad-mono">{selected.id}</dd></div>
+            </dl>
+            <div className="ad-user-actions">
+              {selected.status !== 'suspended'
+                ? <button className="ad-button ad-button--danger" onClick={() => { setReason(''); setReasonModal({ user: selected, action: 'suspend' }) }}>Suspend account</button>
+                : <button className="ad-button ad-button--success" onClick={() => { setReason(''); setReasonModal({ user: selected, action: 'reactivate' }) }}>Reactivate account</button>
+              }
             </div>
           </div>
+        ) : (
+          <>
+            <label className="ad-search-field">
+              <Search size={17} />
+              <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search name, email, phone or user ID" />
+              {search && <button aria-label="Clear search" onClick={() => setSearch('')}><X size={15} /></button>}
+            </label>
+            {loading
+              ? <div className="ad-loading"><span className="ad-spinner" /> Loading customer accounts…</div>
+              : (
+                <>
+                  <div className="ad-table-wrap">
+                    <table className="ad-table">
+                      <thead><tr><th>Customer</th><th>Plan</th><th>Status</th><th>Joined</th><th>Envelopes</th><th>Devices</th><th /></tr></thead>
+                      <tbody>
+                        {users.map(user => (
+                          <tr key={user.id}>
+                            <td>
+                              <button className="ad-customer-link" onClick={() => setSelected(user)}>
+                                <span className="ad-customer-avatar">{initials(user.display_name || user.email || user.id)}</span>
+                                <span><strong>{user.display_name || 'Customer'}</strong><small>{user.email || user.phone_e164 || 'No contact on file'}</small></span>
+                              </button>
+                            </td>
+                            <td><span className="ad-plan-tag">{user.plan_tier}</span></td>
+                            <td><StateBadge value={user.status} /></td>
+                            <td className="ad-nowrap">{new Date(user.created_at).toLocaleDateString('en-KE')}</td>
+                            <td>{user.envelope_count}</td>
+                            <td>{user.device_count}</td>
+                            <td><button className="ad-button ad-button--quiet ad-small-button" onClick={() => setSelected(user)}>View</button></td>
+                          </tr>
+                        ))}
+                        {users.length === 0 && <tr><td colSpan={7}><div className="ad-empty-state"><Search size={20} />No matching customers.</div></td></tr>}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="ad-pagination">
+                    <span>Showing {total === 0 ? 0 : page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} of {total}</span>
+                    <div>
+                      <button aria-label="Previous page" disabled={page === 0} onClick={() => setPage(current => current - 1)}><ChevronLeft size={17} /></button>
+                      <span>{page + 1} / {pageCount}</span>
+                      <button aria-label="Next page" disabled={page + 1 >= pageCount} onClick={() => setPage(current => current + 1)}><ChevronRight size={17} /></button>
+                    </div>
+                  </div>
+                </>
+              )
+            }
+          </>
+        )}
+      </section>
+
+      {reasonModal && (
+        <div className="ad-modal-backdrop" onMouseDown={event => event.target === event.currentTarget && setReasonModal(null)}>
+          <form className="ad-modal" onSubmit={event => { event.preventDefault(); void performAction() }}>
+            <div className="ad-modal-icon"><ShieldUser size={22} /></div>
+            <h2>{reasonModal.action === 'suspend' ? 'Suspend customer?' : 'Restore customer access?'}</h2>
+            <p>This action is recorded in the permanent admin audit log.</p>
+            <label className="ad-field-label" htmlFor="admin-action-reason">Reason</label>
+            <textarea id="admin-action-reason" value={reason} onChange={event => setReason(event.target.value)} required minLength={3} maxLength={500} placeholder="Explain why this action is needed" />
+            <div className="ad-modal-actions">
+              <button type="button" className="ad-button ad-button--quiet" onClick={() => setReasonModal(null)}>Cancel</button>
+              <button type="submit" className={`ad-button ${reasonModal.action === 'suspend' ? 'ad-button--danger' : 'ad-button--success'}`} disabled={actionBusy || reason.trim().length < 3}>
+                {actionBusy ? 'Saving…' : 'Confirm action'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>
   )
 }
 
-// ── Audit log panel ──────────────────────────────────────────────────────────
-function AuditPanel({ audit }: { audit: AuditItem[] }) {
+function BillingPanel({ onRefresh }: { onRefresh: () => void }) {
+  const [userId, setUserId] = useState('')
+  const [days, setDays] = useState('31')
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    setSuccess('')
+    try {
+      const result = await adminFetch<{ days_granted: number }>('/grant-free-month', 'POST', {
+        user_id: userId.trim(),
+        days: Number(days),
+        reason: reason.trim(),
+      })
+      setSuccess(`Granted ${result.days_granted} days. The change is in the audit log.`)
+      setUserId('')
+      setReason('')
+      onRefresh()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not apply the subscription change.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
-    <div className="adm-panel-page">
-      <div className="adm-panel">
-        <div className="adm-section-head">
-          <span>Audit log</span>
-          <span className="adm-muted" style={{ fontSize: 12 }}>Read-only · cannot be edited or deleted</span>
+    <div className="ad-page-stack">
+      {error && <div className="ad-alert ad-alert--error"><CircleAlert size={18} />{error}</div>}
+      {success && <div className="ad-alert ad-alert--success"><Check size={18} />{success}</div>}
+      <section className="ad-panel ad-form-panel">
+        <div className="ad-panel-heading">
+          <div><p className="ad-eyebrow">SUBSCRIPTION OPERATIONS</p><h2>Grant complimentary access</h2></div>
+          <div className="ad-feature-icon"><BadgeDollarSign size={22} /></div>
         </div>
-        {audit.length === 0
-          ? <p className="adm-muted">No admin actions recorded yet.</p>
-          : (
-            <table className="adm-table">
-              <thead>
-                <tr><th>Time</th><th>Admin</th><th>Action</th><th>Target</th></tr>
-              </thead>
-              <tbody>
-                {audit.map(r => (
-                  <tr key={r.id}>
-                    <td style={{ whiteSpace: 'nowrap' }}>{new Date(r.at).toLocaleString()}</td>
-                    <td className="adm-muted" style={{ fontSize: 12 }}>{r.actor_id.slice(0, 8)}…</td>
-                    <td style={{ textTransform: 'capitalize' }}>{r.action.replace(/_/g, ' ')}</td>
-                    <td className="adm-muted">{r.object_type} · {r.object_id.slice(0, 8)}…</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-      </div>
+        <p className="ad-panel-subtitle">Extend a customer’s current Plus period or start a complimentary period. Every grant requires a reason and is audited.</p>
+        <form className="ad-grant-form" onSubmit={submit}>
+          <label className="ad-form-field ad-field-wide">
+            <span>Customer user ID</span>
+            <input value={userId} onChange={event => setUserId(event.target.value)} required placeholder="Paste the customer UUID" />
+          </label>
+          <label className="ad-form-field">
+            <span>Days to grant</span>
+            <input type="number" value={days} onChange={event => setDays(event.target.value)} min="1" max="365" required />
+          </label>
+          <label className="ad-form-field ad-field-wide">
+            <span>Reason for grant</span>
+            <textarea value={reason} onChange={event => setReason(event.target.value)} minLength={3} maxLength={500} required placeholder="e.g. Service issue compensation" />
+          </label>
+          <div className="ad-form-footer">
+            <span><ShieldCheck size={15} /> Recorded with your admin identity</span>
+            <button type="submit" className="ad-button ad-button--primary" disabled={busy || !userId.trim() || reason.trim().length < 3}>
+              {busy ? 'Applying…' : 'Grant access'}
+            </button>
+          </div>
+        </form>
+      </section>
+      <section className="ad-panel">
+        <div className="ad-panel-heading"><div><p className="ad-eyebrow">PAYMENT VISIBILITY</p><h2>Current capabilities</h2></div></div>
+        <p className="ad-panel-subtitle">This workspace currently exposes aggregate subscription metrics and audited access grants. Provider payment reconciliation and refunds are not implemented yet.</p>
+      </section>
     </div>
   )
 }
 
-// ── Main component ───────────────────────────────────────────────────────────
-export function AdminScreen() {
-  const [identifier, setIdentifier] = useState('')
-  const [code, setCode]             = useState('')
-  const [devCode, setDevCode]       = useState('')
-  const [busy, setBusy]             = useState(false)
-  const [error, setError]           = useState('')
-  const [stage, setStage]           = useState<'auth' | 'loading' | 'dashboard'>(
-    localStorage.getItem('access_token') ? 'loading' : 'auth'
-  )
-  const [section, setSection]       = useState<Section>('overview')
-  const [adminName, setAdminName]   = useState('')
-  const [metrics, setMetrics]       = useState<Metrics | null>(null)
-  const [audit, setAudit]           = useState<AuditItem[]>([])
-  const [sidebarOpen, setSidebarOpen] = useState(false)
+function TeamPanel() {
+  const [members, setMembers] = useState<AdminMember[]>([])
+  const [email, setEmail] = useState('')
+  const [role, setRole] = useState<Exclude<AdminRole, 'super_admin'>>('support_admin')
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
 
-  const loadDashboard = useCallback(async () => {
+  const load = useCallback(async () => {
+    setLoading(true)
     setError('')
-    setStage('loading')
     try {
-      const token = localStorage.getItem('access_token')
-      const me = await fetch('/api/v1/auth/me', {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      })
-      if (!me.ok) throw new Error('Could not verify this account.')
-      const profile = await me.json() as { id: string; display_name?: string; email?: string }
-      setAdminName(profile.display_name || profile.email || 'Admin')
-
-      const [m, a] = await Promise.all([
-        adminFetch<Metrics>('/metrics'),
-        adminFetch<{ items: AuditItem[] }>('/audit-log?limit=50'),
-      ])
-      setMetrics(m)
-      setAudit(a.items)
-      setStage('dashboard')
+      const result = await adminFetch<{ items: AdminMember[] }>('/admins')
+      setMembers(result.items)
     } catch (e) {
-      setStage('auth')
-      const msg = e instanceof Error ? e.message : 'Could not load admin dashboard.'
-      setError(msg.includes('Admin access required')
-        ? 'This account is not on the admin allowlist. Add its user ID to ADMIN_USER_IDS in apps/api/.env and restart the API.'
-        : msg)
+      setError(e instanceof Error ? e.message : 'Could not load the admin team.')
+    } finally {
+      setLoading(false)
     }
   }, [])
 
+  useEffect(() => { void load() }, [load])
+
+  const invite = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await adminFetch('/admins', 'POST', { email: email.trim().toLowerCase(), role })
+      setNotice(`Invitation created for ${email.trim().toLowerCase()}. They can sign in after receiving an email OTP.`)
+      setEmail('')
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not invite this admin.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const updateRole = async (member: AdminMember, nextRole: Exclude<AdminRole, 'super_admin'>) => {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await adminFetch(`/admins/${member.id}`, 'PATCH', { role: nextRole })
+      setNotice(`${member.email} now has the ${ROLE_LABELS[nextRole]} role.`)
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not update this admin role.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const revoke = async (member: AdminMember) => {
+    if (!window.confirm(`Revoke admin access for ${member.email}?`)) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await adminFetch(`/admins/${member.id}`, 'DELETE')
+      setNotice(`Admin access revoked for ${member.email}.`)
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not revoke admin access.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="ad-page-stack">
+      {error && <div className="ad-alert ad-alert--error"><CircleAlert size={18} />{error}</div>}
+      {notice && <div className="ad-alert ad-alert--success"><Check size={18} />{notice}</div>}
+      <section className="ad-panel ad-invite-panel">
+        <div className="ad-panel-heading">
+          <div><p className="ad-eyebrow">CONTROLLED ACCESS</p><h2>Invite an administrator</h2></div>
+          <div className="ad-feature-icon"><Mail size={21} /></div>
+        </div>
+        <p className="ad-panel-subtitle">Only invited email addresses can request an admin sign-in code. Admin sign-up is disabled.</p>
+        <form className="ad-invite-form" onSubmit={invite}>
+          <label className="ad-form-field">
+            <span>Work email</span>
+            <input type="email" autoComplete="off" value={email} onChange={event => setEmail(event.target.value)} required placeholder="name@company.com" />
+          </label>
+          <label className="ad-form-field">
+            <span>Role</span>
+            <span className="ad-select-wrap">
+              <select value={role} onChange={event => setRole(event.target.value as Exclude<AdminRole, 'super_admin'>)}>
+                <option value="support_admin">Support</option>
+                <option value="finance_admin">Finance</option>
+                <option value="compliance_admin">Compliance</option>
+              </select>
+              <ChevronDown size={16} />
+            </span>
+          </label>
+          <p className="ad-role-description">{ROLE_DESCRIPTIONS[role]}</p>
+          <button type="submit" className="ad-button ad-button--primary" disabled={busy || !email.trim()}>{busy ? 'Creating invite…' : 'Create invite'}</button>
+        </form>
+      </section>
+
+      <section className="ad-panel">
+        <div className="ad-panel-heading">
+          <div><p className="ad-eyebrow">TEAM DIRECTORY</p><h2>Admin access</h2></div>
+          <span className="ad-inline-count">{members.length} members</span>
+        </div>
+        {loading
+          ? <div className="ad-loading"><span className="ad-spinner" /> Loading team…</div>
+          : (
+            <div className="ad-table-wrap">
+              <table className="ad-table">
+                <thead><tr><th>Administrator</th><th>Role</th><th>Status</th><th>Added</th><th>Manage</th></tr></thead>
+                <tbody>
+                  {members.map(member => (
+                    <tr key={member.id}>
+                      <td><span className="ad-team-person"><span className="ad-customer-avatar"><ShieldCheck size={15} /></span><strong>{member.email}</strong></span></td>
+                      <td>
+                        {member.role === 'super_admin'
+                          ? <span className="ad-role-tag ad-role-tag--owner">Super admin</span>
+                          : <label className="ad-select-wrap ad-inline-select">
+                            <select aria-label={`Role for ${member.email}`} disabled={busy} value={member.role} onChange={event => void updateRole(member, event.target.value as Exclude<AdminRole, 'super_admin'>)}>
+                              <option value="support_admin">Support</option>
+                              <option value="finance_admin">Finance</option>
+                              <option value="compliance_admin">Compliance</option>
+                            </select>
+                            <ChevronDown size={14} />
+                          </label>
+                        }
+                      </td>
+                      <td><StateBadge value={member.status} /></td>
+                      <td className="ad-nowrap">{new Date(member.created_at).toLocaleDateString('en-KE')}</td>
+                      <td>{member.role === 'super_admin' || member.status === 'revoked'
+                        ? <span className="ad-secondary-text">Protected</span>
+                        : <button className="ad-button ad-button--quiet ad-revoke-button" disabled={busy} onClick={() => void revoke(member)}>Revoke</button>
+                      }</td>
+                    </tr>
+                  ))}
+                  {members.length === 0 && <tr><td colSpan={5}><div className="ad-empty-state">No administrators have been invited.</div></td></tr>}
+                </tbody>
+              </table>
+            </div>
+          )
+        }
+        <div className="ad-role-legend">
+          {(Object.keys(ROLE_DESCRIPTIONS) as Exclude<AdminRole, 'super_admin'>[]).map(item => (
+            <div key={item}><strong>{ROLE_LABELS[item]}</strong><span>{ROLE_DESCRIPTIONS[item]}</span></div>
+          ))}
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function AuthPanel({ onAuthenticated, initialError }: { onAuthenticated: () => void; initialError: string }) {
+  const [email, setEmail] = useState('')
+  const [code, setCode] = useState('')
+  const [devCode, setDevCode] = useState('')
+  const [codeRequested, setCodeRequested] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(initialError)
+
+  const requestCode = async (event?: React.FormEvent) => {
+    event?.preventDefault()
+    setBusy(true)
+    setError('')
+    setDevCode('')
+    setCode('')
+    try {
+      const response = await fetch('/admin/v1/auth/otp/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: email.trim().toLowerCase() }),
+      })
+      const result = await response.json().catch(() => null) as { _dev_code?: string } | null
+      if (!response.ok) throw new AdminApiError(getErrorMessage(result, `Could not send code (HTTP ${response.status}).`), response.status)
+      setDevCode(result?._dev_code ?? '')
+      setCodeRequested(true)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not send the sign-in code.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const verifyCode = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      const response = await fetch('/admin/v1/auth/otp/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: email.trim().toLowerCase(), code: code.trim() }),
+      })
+      const result = await response.json().catch(() => null) as {
+        access_token?: string
+        refresh_token?: string
+      } | null
+      if (!response.ok || !result?.access_token || !result.refresh_token) {
+        throw new AdminApiError(getErrorMessage(result, `Code verification failed (HTTP ${response.status}).`), response.status)
+      }
+      setAdminTokens(result.access_token, result.refresh_token)
+      onAuthenticated()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not verify the sign-in code.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <main className="ad-auth-page">
+      <section className="ad-auth-card">
+        <div className="ad-auth-brand">
+          <img src="/logo-horizontal.svg" alt="Pockiva" />
+          <span>ADMIN CONSOLE</span>
+        </div>
+        <div className="ad-auth-mark"><ShieldCheck size={25} /></div>
+        <p className="ad-eyebrow">INVITE ONLY</p>
+        <h1>Welcome back</h1>
+        <p className="ad-auth-copy">Sign in with the email address invited by the super-admin. A verification code is required every time.</p>
+        <form onSubmit={event => codeRequested ? void verifyCode(event) : void requestCode(event)}>
+          <label className="ad-form-field">
+            <span>Administrator email</span>
+            <input type="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} required placeholder="you@company.com" />
+          </label>
+          {codeRequested && (
+            <>
+              {devCode && <div className="ad-dev-code"><span>Local development code</span><strong>{devCode}</strong></div>}
+              <label className="ad-form-field ad-code-field">
+                <span>6-digit verification code</span>
+                <input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={event => setCode(event.target.value.replace(/[^0-9]/g, '').slice(0, 6))} required placeholder="000000" />
+              </label>
+            </>
+          )}
+          {error && <div className="ad-alert ad-alert--error"><CircleAlert size={18} />{error}</div>}
+          <button className="ad-button ad-button--primary ad-auth-submit" type="submit" disabled={busy || (codeRequested ? code.length !== 6 : !email.trim())}>
+            {busy ? 'Please wait…' : codeRequested ? 'Verify and sign in' : 'Send sign-in code'}
+          </button>
+          {codeRequested && <button className="ad-resend-link" type="button" disabled={busy} onClick={() => void requestCode()}>{busy ? 'Sending…' : 'Send a new code'}</button>}
+        </form>
+        <div className="ad-auth-footnote"><ShieldCheck size={15} /><span>No admin self-registration. Contact the super-admin if you need access.</span></div>
+      </section>
+    </main>
+  )
+}
+
+export function AdminScreen() {
+  const [stage, setStage] = useState<'auth' | 'loading' | 'dashboard'>(
+    localStorage.getItem(ACCESS_KEY) ? 'loading' : 'auth',
+  )
+  const [section, setSection] = useState<AdminSection>('overview')
+  const [admin, setAdmin] = useState<AdminProfile | null>(null)
+  const [metrics, setMetrics] = useState<Metrics | null>(null)
+  const [audit, setAudit] = useState<AuditItem[]>([])
+  const [loadingData, setLoadingData] = useState(false)
+  const [error, setError] = useState('')
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+
+  const loadDashboard = useCallback(async () => {
+    setLoadingData(true)
+    setError('')
+    try {
+      const profile = await adminFetch<AdminProfile>('/auth/me')
+      const [nextMetrics, activity] = await Promise.all([
+        adminFetch<Metrics>('/metrics'),
+        profile.capabilities.includes('audit')
+          ? adminFetch<{ items: AuditItem[] }>('/audit-log?limit=50')
+          : Promise.resolve({ items: [] as AuditItem[] }),
+      ])
+      setAdmin(profile)
+      setMetrics(nextMetrics)
+      setAudit(activity.items)
+      if (!profile.capabilities.includes(section)) setSection('overview')
+      setStage('dashboard')
+    } catch (e) {
+      if (e instanceof AdminApiError && (e.status === 401 || e.status === 403)) clearAdminTokens()
+      setStage('auth')
+      setError(e instanceof Error ? e.message : 'Could not load your admin account.')
+    } finally {
+      setLoadingData(false)
+    }
+  }, [section])
+
   useEffect(() => {
     if (stage === 'loading') void loadDashboard()
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [stage, loadDashboard])
 
-  const requestCode = async () => {
-    setBusy(true); setError(''); setDevCode('')
-    try {
-      const res = await fetch('/api/v1/auth/otp/request', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: identifier.trim() }),
-      })
-      const body = await res.json().catch(() => null) as { _dev_code?: string; detail?: string } | null
-      if (!res.ok) throw new Error(typeof body?.detail === 'string' ? body.detail : `HTTP ${res.status}`)
-      setDevCode(body?._dev_code ?? '')
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not send code.') }
-    finally { setBusy(false) }
-  }
-
-  const verifyCode = async () => {
-    setBusy(true); setError('')
-    try {
-      const res = await fetch('/api/v1/auth/otp/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: identifier.trim(), code: code.trim() }),
-      })
-      const body = await res.json().catch(() => null) as { access_token?: string; refresh_token?: string; detail?: string } | null
-      if (!res.ok || !body?.access_token || !body.refresh_token)
-        throw new Error(typeof body?.detail === 'string' ? body.detail : `HTTP ${res.status}`)
-      setTokens(body.access_token, body.refresh_token)
-      void loadDashboard()
-    } catch (e) { setError(e instanceof Error ? e.message : 'Verification failed.') }
-    finally { setBusy(false) }
-  }
+  const visibleSections = useMemo(
+    () => SECTIONS.filter(item => admin?.capabilities.includes(item.id)),
+    [admin],
+  )
 
   const signOut = () => {
-    clearTokens(); setStage('auth'); setMetrics(null); setAudit([])
-    setCode(''); setDevCode(''); setError(''); setAdminName('')
+    clearAdminTokens()
+    setAdmin(null)
+    setMetrics(null)
+    setAudit([])
+    setError('')
+    setStage('auth')
   }
 
-  // ── Auth screen ────────────────────────────────────────────────────────────
-  if (stage === 'loading') {
+  if (stage === 'auth') return <AuthPanel onAuthenticated={() => setStage('loading')} initialError={error} />
+
+  if (stage === 'loading' || !admin) {
     return (
-      <div className="adm-auth-page">
-        <div className="adm-auth-card">
-          <div className="adm-auth-logo"><span className="adm-auth-wordmark">Pocki<span>va</span></span><span className="adm-badge-pill">ADMIN</span></div>
-          <p style={{ color: '#596781', textAlign: 'center', marginTop: 24 }}>Checking admin access…</p>
-        </div>
-      </div>
+      <main className="ad-loading-screen">
+        <span className="ad-spinner ad-spinner--large" />
+        <p>Loading your admin workspace…</p>
+        {error && <div className="ad-alert ad-alert--error">{error}</div>}
+      </main>
     )
   }
 
-  if (stage === 'auth') {
-    return (
-      <div className="adm-auth-page">
-        <div className="adm-auth-card">
-          <div className="adm-auth-logo">
-            <span className="adm-auth-wordmark">Pocki<span>va</span></span>
-            <span className="adm-badge-pill">ADMIN</span>
-          </div>
-          <p className="adm-auth-restricted">RESTRICTED ACCESS</p>
-          <h2 className="adm-auth-heading">Sign in to admin console</h2>
-          <p className="adm-auth-sub">Authorised admin accounts only. Every action is logged.</p>
+  const currentSection = SECTIONS.find(item => item.id === section)
 
-          <label className="adm-auth-label">Email or phone</label>
-          <input className="adm-auth-input" autoComplete="username" value={identifier}
-            onChange={e => setIdentifier(e.target.value)} placeholder="name@example.com or +254…" />
-          <button className="adm-btn-primary" style={{ marginTop: 10 }} disabled={busy || !identifier.trim()} onClick={requestCode}>
-            {busy ? 'Please wait…' : 'Send verification code'}
-          </button>
-
-          {devCode && (
-            <div className="adm-dev-code">
-              <strong>Dev code</strong>
-              <span>{devCode}</span>
-              <small>Only shown in local development.</small>
-            </div>
-          )}
-
-          <label className="adm-auth-label" style={{ marginTop: 16 }}>Verification code</label>
-          <input className="adm-auth-input" inputMode="numeric" autoComplete="one-time-code"
-            value={code} onChange={e => setCode(e.target.value)} placeholder="6-digit code"
-            onKeyDown={e => e.key === 'Enter' && void verifyCode()} />
-          <button className="adm-btn-primary" style={{ marginTop: 10 }} disabled={busy || !code.trim()} onClick={verifyCode}>
-            Verify and continue
-          </button>
-
-          {error && <p className="adm-error" role="alert">{error}</p>}
-        </div>
-      </div>
-    )
-  }
-
-  // ── Dashboard ──────────────────────────────────────────────────────────────
   return (
-    <div className="adm-shell">
-      {/* Amber warning strip */}
-      <div className="adm-warning-strip">
-        You are in the admin console. Every action is logged.
-      </div>
-
-      <div className="adm-body">
-        {/* Sidebar */}
-        <aside className={`adm-sidebar${sidebarOpen ? ' adm-sidebar--open' : ''}`}>
-          <div className="adm-sidebar__brand">
-            <span className="adm-sidebar__wordmark">Pocki<span>va</span></span>
-            <span className="adm-badge-pill">ADMIN</span>
-          </div>
-
-          <nav className="adm-sidebar__nav">
-            {NAV.map(item => (
-              <button
-                key={item.id}
-                className={`adm-nav-item${section === item.id ? ' adm-nav-item--active' : ''}`}
-                onClick={() => { setSection(item.id); setSidebarOpen(false) }}
-              >
-                <span className="adm-nav-item__icon">{item.icon}</span>
-                <span>{item.label}</span>
-              </button>
-            ))}
-          </nav>
-
-          <div className="adm-sidebar__footer">
-            <div className="adm-sidebar__admin-info">
-              <div className="adm-sidebar__avatar">{adminName.charAt(0).toUpperCase()}</div>
-              <div>
-                <div className="adm-sidebar__admin-name">{adminName}</div>
-                <div className="adm-sidebar__admin-role">Owner</div>
-              </div>
-            </div>
-            <button className="adm-signout-btn" onClick={signOut}>Sign out</button>
-          </div>
-        </aside>
-
-        {/* Main area */}
-        <div className="adm-main">
-          {/* Top bar */}
-          <header className="adm-topbar">
-            <div className="adm-topbar__left">
-              <button className="adm-hamburger" onClick={() => setSidebarOpen(o => !o)} aria-label="Menu">☰</button>
-              <div>
-                <div className="adm-topbar__title">{PAGE_TITLES[section]}</div>
-                <div className="adm-topbar__breadcrumb">Admin / {PAGE_TITLES[section]}</div>
-              </div>
-            </div>
-            <div className="adm-topbar__search-wrap">
-              <input className="adm-topbar__search" placeholder="Find a user by email, phone or ID…" />
-            </div>
-            <div className="adm-topbar__right">
-              <span className="adm-env-tag">Production</span>
-              <button className="adm-icon-btn" title="Alerts">🔔</button>
-              <div className="adm-sidebar__avatar" style={{ cursor: 'pointer' }}>{adminName.charAt(0).toUpperCase()}</div>
-            </div>
-          </header>
-
-          {/* Content */}
-          <div className="adm-content">
-            {error && <p className="adm-error" role="alert" style={{ marginBottom: 16 }}>{error}</p>}
-
-            {section === 'overview' && (
-              <OverviewPanel metrics={metrics} audit={audit} onRefresh={loadDashboard} />
-            )}
-            {section === 'users' && <UsersPanel />}
-            {section === 'billing' && (
-              <StubPanel title="Billing" description="M-Pesa STK payments, refunds, and Daraja reconciliation — coming soon." />
-            )}
-            {section === 'plans' && (
-              <StubPanel title="Plans & pricing" description="Edit plan prices, trial length, promo codes, and price tests — coming soon." />
-            )}
-            {section === 'partners' && (
-              <StubPanel title="Partners" description="Banks, SACCOs, and employer plans with aggregate member counts — coming soon." />
-            )}
-            {section === 'support' && (
-              <StubPanel title="Support" description="Ticket inbox, canned replies, deletion and export requests — coming soon." />
-            )}
-            {section === 'content' && (
-              <StubPanel title="Content" description="Encouragement banners, proverbs, announcements, and help pages — coming soon." />
-            )}
-            {section === 'flags' && (
-              <StubPanel title="Feature flags" description="Toggle features per plan or percentage of users — coming soon." />
-            )}
-            {section === 'health' && (
-              <StubPanel title="System health" description="API, database, queue, and M-Pesa callback status — coming soon." />
-            )}
-            {section === 'audit' && <AuditPanel audit={audit} />}
-            {section === 'team' && (
-              <StubPanel title="Admin team" description="Add admins, assign roles, and require 2FA — coming soon." />
-            )}
-          </div>
+    <div className="ad-root">
+      {sidebarOpen && <button className="ad-backdrop" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
+      <aside className={`ad-sidebar${sidebarOpen ? ' ad-sidebar--open' : ''}`}>
+        <div className="ad-brand">
+          <img src="/logo-reversed.svg" alt="Pockiva" />
+          <span>ADMIN</span>
         </div>
-      </div>
+        <p className="ad-nav-caption">WORKSPACE</p>
+        <nav className="ad-nav" aria-label="Admin navigation">
+          {visibleSections.map(item => {
+            const Icon = item.icon
+            return (
+              <button key={item.id} className={`ad-nav-item${section === item.id ? ' ad-nav-item--active' : ''}`} onClick={() => { setSection(item.id); setSidebarOpen(false) }}>
+                <Icon size={18} strokeWidth={1.8} />
+                <span>{item.label}</span>
+                {section === item.id && <span className="ad-nav-active-dot" />}
+              </button>
+            )
+          })}
+        </nav>
+        <div className="ad-sidebar-bottom">
+          <div className="ad-privacy-note"><ShieldCheck size={16} /><span>Customer financial details remain private.</span></div>
+          <div className="ad-sidebar-user">
+            <span className="ad-user-avatar">{initials(admin.display_name || admin.email)}</span>
+            <span className="ad-sidebar-user-info"><strong>{admin.display_name || admin.email}</strong><small>{ROLE_LABELS[admin.role]}</small></span>
+          </div>
+          <button className="ad-signout" onClick={signOut}><LogOut size={16} />Sign out</button>
+        </div>
+      </aside>
 
-      {/* Sidebar overlay on mobile */}
-      {sidebarOpen && <div className="adm-sidebar-overlay" onClick={() => setSidebarOpen(false)} />}
+      <div className="ad-main">
+        <header className="ad-topbar">
+          <button className="ad-menu-toggle" aria-label="Open navigation" onClick={() => setSidebarOpen(true)}><Menu size={20} /></button>
+          <div className="ad-page-title">
+            <span>{currentSection?.description}</span>
+            <h1>{currentSection?.label}</h1>
+          </div>
+          <div className="ad-topbar-right">
+            <span className="ad-role-pill"><ShieldCheck size={14} />{ROLE_LABELS[admin.role]}</span>
+            <span className="ad-topbar-avatar">{initials(admin.display_name || admin.email)}</span>
+          </div>
+        </header>
+
+        <main className="ad-content">
+          {error && <div className="ad-alert ad-alert--error"><CircleAlert size={18} />{error}</div>}
+          {section === 'overview' && (
+            <OverviewPanel
+              metrics={metrics}
+              audit={audit}
+              loading={loadingData}
+              canReadAudit={admin.capabilities.includes('audit')}
+              onRefresh={() => void loadDashboard()}
+            />
+          )}
+          {section === 'users' && admin.capabilities.includes('users') && <UsersPanel />}
+          {section === 'billing' && admin.capabilities.includes('billing') && <BillingPanel onRefresh={() => void loadDashboard()} />}
+          {section === 'audit' && admin.capabilities.includes('audit') && (
+            <section className="ad-panel">
+              <div className="ad-panel-heading"><div><p className="ad-eyebrow">IMMUTABLE RECORD</p><h2>Admin activity</h2></div><span className="ad-inline-count">{audit.length} events</span></div>
+              <p className="ad-panel-subtitle">Security-sensitive admin actions are recorded here with the actor, target and timestamp.</p>
+              <AuditTable items={audit} />
+            </section>
+          )}
+          {section === 'team' && admin.role === 'super_admin' && <TeamPanel />}
+        </main>
+      </div>
     </div>
   )
 }

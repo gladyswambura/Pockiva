@@ -7,17 +7,18 @@ import { apiFetch, newKey } from '@/lib/api'
 import { safeEncrypt } from '@/lib/crypto'
 import { useState } from 'react'
 
-export function GoalsScreen() {
+export function GoalsScreen({ embedded = false }: { embedded?: boolean }) {
   const t = useT()
   const { dek } = useStore()
   const [showNew, setShowNew] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
 
-  return (
-    <div className="screen-page goals-screen">
+  const content = (
+    <>
       <header className="screen-heading">
         <div>
-          <h1>{t.goals.title}</h1>
-          <p>{t.goals.empty}</p>
+          {embedded ? <h2>Personal goals</h2> : <h1>{t.goals.title}</h1>}
+          <p>{embedded ? 'Track personal milestones separately from ledger-funded savings.' : t.goals.empty}</p>
         </div>
         <button
           onClick={() => setShowNew(true)}
@@ -26,13 +27,17 @@ export function GoalsScreen() {
           + Add goal
         </button>
       </header>
-      <GoalsPanel onNew={() => setShowNew(true)} />
-      <NewGoalSheet open={showNew} onClose={() => setShowNew(false)} dek={dek} />
-    </div>
+      <GoalsPanel reloadKey={reloadKey} />
+      <NewGoalSheet open={showNew} onClose={() => setShowNew(false)} onSaved={() => setReloadKey(value => value + 1)} dek={dek} />
+    </>
   )
+
+  return embedded
+    ? <section className="goals-screen goals-screen--embedded">{content}</section>
+    : <div className="screen-page goals-screen">{content}</div>
 }
 
-function NewGoalSheet({ open, onClose, dek }: { open: boolean; onClose: () => void; dek: CryptoKey | null }) {
+function NewGoalSheet({ open, onClose, onSaved, dek }: { open: boolean; onClose: () => void; onSaved: () => void; dek: CryptoKey | null }) {
   const t = useT()
   const [text, setText] = useState('')
   const [section, setSection] = useState('')
@@ -53,6 +58,7 @@ function NewGoalSheet({ open, onClose, dek }: { open: boolean; onClose: () => vo
       })
       showToast('Goal added.')
       setText(''); setSection(''); setError('')
+      onSaved()
       onClose()
     } catch (e: unknown) {
       const err = e as { detail?: { message?: string } }

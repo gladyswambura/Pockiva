@@ -1,24 +1,28 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import select, cast, Enum
+from sqlalchemy import Enum, Text, and_, case, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
 from app.core.errors import ledger_error_response, not_found
-from app.core.models import Account, LedgerEntry, Loan, User
+from app.core.models import Account, Bill, LedgerEntry, Loan, User
 from app.core.security import get_current_user_id
 from app.ledger.engine import LedgerError
 from app.modules.ledger_api import schemas
 from app.modules.ledger_api.service import (
     NotFound,
+    current_period_month,
     get_envelope,
     get_savings,
     get_wallet,
     post_entry,
+    start_account_period,
 )
 
 router = APIRouter(tags=["ledger"])
@@ -205,8 +209,11 @@ async def fund_all(
 
         funded: list[dict] = []
         short: list[dict] = []
+        user = await db.get(User, user_id)
+        period_month = current_period_month(user.timezone if user else "Africa/Nairobi")
 
         for i, env in enumerate(envelopes):
+            start_account_period(env, period_month)
             needed = max(0, env.plan_cents - env.funded_cents)
             if needed == 0:
                 continue
@@ -239,7 +246,7 @@ async def fund_all(
 
 @router.get("/ledger")
 async def get_ledger(
-    limit: int = Query(default=50, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
     cursor: str | None = Query(default=None),
     envelope_id: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
@@ -250,9 +257,46 @@ async def get_ledger(
         q = q.where(
             (LedgerEntry.from_account_id == envelope_id) | (LedgerEntry.to_account_id == envelope_id)
         )
+    cursor_time = None
+    entry_id = ""
+    separator = ""
     if cursor:
-        q = q.where(LedgerEntry.created_at < cursor)
-    q = q.order_by(LedgerEntry.created_at.desc()).limit(limit + 1)
+        timestamp, separator, entry_id = cursor.partition("|")
+        try:
+            cursor_time = datetime.fromisoformat(timestamp)
+            if cursor_time.tzinfo is not None:
+                cursor_time = cursor_time.astimezone(UTC).replace(tzinfo=None)
+            if separator:
+                entry_id = str(uuid.UUID(entry_id))
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid ledger cursor.")
+    if db.get_bind().dialect.name == "sqlite":
+        # SQLite defaults omit fractional seconds; normalize both stored formats for cursor comparisons.
+        raw_time = cast(LedgerEntry.created_at, Text)
+        sort_time = case(
+            (func.instr(raw_time, ".") == 0, raw_time + ".000000"),
+            else_=func.substr(raw_time + "000000", 1, 26),
+        )
+        if cursor_time is not None:
+            time_value = cursor_time.strftime("%Y-%m-%d %H:%M:%S.%f")
+            if separator:
+                q = q.where(or_(
+                    sort_time < time_value,
+                    and_(sort_time == time_value, LedgerEntry.id < entry_id),
+                ))
+            else:
+                q = q.where(sort_time < time_value)
+        q = q.order_by(sort_time.desc(), LedgerEntry.id.desc())
+    else:
+        if cursor_time is not None and separator:
+            q = q.where(or_(
+                LedgerEntry.created_at < cursor_time,
+                and_(LedgerEntry.created_at == cursor_time, LedgerEntry.id < entry_id),
+            ))
+        elif cursor_time is not None:
+            q = q.where(LedgerEntry.created_at < cursor_time)
+        q = q.order_by(LedgerEntry.created_at.desc(), LedgerEntry.id.desc())
+    q = q.limit(limit + 1)
 
     entries = (await db.scalars(q)).all()
     has_more = len(entries) > limit
@@ -271,7 +315,7 @@ async def get_ledger(
             }
             for e in items
         ],
-        "next_cursor": items[-1].created_at.isoformat() if has_more and items else None,
+        "next_cursor": f"{items[-1].created_at.isoformat()}|{items[-1].id}" if has_more and items else None,
     }
 
 
@@ -301,7 +345,50 @@ async def summary(
     total_owed = sum(l.owed_cents for l in loans)
 
     monthly_plan = sum(e.plan_cents for e in envelopes)
-    still_to_fund = sum(max(0, e.plan_cents - e.funded_cents) for e in envelopes)
+    timezone_name = user.timezone if user else "Africa/Nairobi"
+    period_month = current_period_month(timezone_name)
+    still_to_fund = sum(
+        max(0, e.plan_cents - (e.funded_cents if e.period_month == period_month else 0))
+        for e in envelopes
+    )
+
+    local_now = datetime.now(ZoneInfo(timezone_name))
+    month_start = local_now.replace(
+        day=1, hour=0, minute=0, second=0, microsecond=0
+    ).astimezone(UTC).replace(tzinfo=None)
+    month_entries = (await db.scalars(
+        select(LedgerEntry).where(
+            LedgerEntry.user_id == user_id,
+            LedgerEntry.created_at >= month_start,
+            LedgerEntry.kind.in_(("deposit", "spend")),
+        )
+    )).all()
+    monthly_income = sum(entry.amount_cents for entry in month_entries if entry.kind == "deposit")
+    monthly_expenses = sum(entry.amount_cents for entry in month_entries if entry.kind == "spend")
+
+    today = local_now.date()
+    bill_cutoff = today + timedelta(days=30)
+    upcoming_bills = (await db.scalars(
+        select(Bill).where(
+            Bill.user_id == user_id,
+            Bill.paid_at.is_(None),
+            Bill.due_date <= bill_cutoff,
+        ).order_by(Bill.due_date, Bill.created_at)
+    )).all()
+    upcoming_bills_cents = sum(bill.amount_cents for bill in upcoming_bills)
+    envelope_funds = {
+        envelope.id: envelope.balance_cents
+        if envelope.lock_until is None or envelope.lock_until <= today
+        else 0
+        for envelope in envelopes
+    }
+    envelope_covered_cents = 0
+    for bill in upcoming_bills:
+        if bill.envelope_id and bill.envelope_id in envelope_funds:
+            covered = min(bill.amount_cents, envelope_funds[bill.envelope_id])
+            envelope_funds[bill.envelope_id] -= covered
+            envelope_covered_cents += covered
+    bill_shortfall = upcoming_bills_cents - envelope_covered_cents
 
     return schemas.SummaryOut(
         bank_balance_cents=bank_balance,
@@ -312,5 +399,11 @@ async def summary(
         net_position_cents=bank_balance - total_owed,
         monthly_plan_cents=monthly_plan,
         still_to_fund_cents=still_to_fund,
+        monthly_income_cents=monthly_income,
+        monthly_expenses_cents=monthly_expenses,
         currency=user.currency if user else "KES",
+        safe_to_spend_cents=wallet_cents - bill_shortfall if upcoming_bills else None,
+        upcoming_bills_cents=upcoming_bills_cents,
+        bill_envelope_covered_cents=envelope_covered_cents,
+        upcoming_bills_count=len(upcoming_bills),
     )

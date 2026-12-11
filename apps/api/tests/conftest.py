@@ -1,22 +1,44 @@
 """pytest configuration and shared fixtures."""
 
 import asyncio
+import os
 from collections.abc import AsyncGenerator
 
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 from app.core.db import get_db
 from app.core.models import Base
 from app.main import app
 
-# Use a separate test database URL (override DATABASE_URL in CI env)
-TEST_DB_URL = settings.database_url.replace("/pockiva", "/pockiva_test")
+TEST_DB_URL = os.environ.get(
+    "TEST_DATABASE_URL", settings.database_url.replace("/pockiva", "/pockiva_test")
+)
 
-_test_engine = create_async_engine(TEST_DB_URL, pool_pre_ping=True)
+if TEST_DB_URL.startswith("postgresql"):
+    app_url = make_url(settings.database_url)
+    test_url = make_url(TEST_DB_URL)
+    if (
+        app_url.get_backend_name() == test_url.get_backend_name()
+        and app_url.host == test_url.host
+        and (app_url.port or 5432) == (test_url.port or 5432)
+        and app_url.database == test_url.database
+    ):
+        raise pytest.UsageError(
+            "PostgreSQL tests require a separate disposable TEST_DATABASE_URL; "
+            "the fixture creates and drops tables."
+        )
+
+_test_engine = create_async_engine(
+    TEST_DB_URL,
+    pool_pre_ping=True,
+    **({"poolclass": NullPool} if TEST_DB_URL.startswith("postgresql") else {}),
+)
 _TestSession = async_sessionmaker(_test_engine, expire_on_commit=False)
 
 

@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="800" viewBox="0 0 1000 800" fill="none">
+  <defs>
+    <linearGradient id="sky" x1="120" y1="0" x2="880" y2="800" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F8F3E6"/>
+      <stop offset="1" stop-color="#E9F0E6"/>
+    </linearGradient>
+    <linearGradient id="shirt" x1="430" y1="430" x2="600" y2="680" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#32835D"/>
+      <stop offset="1" stop-color="#17513B"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#173B32" flood-opacity=".12"/>
+    </filter>
+    <pattern id="windowLines" width="36" height="36" patternUnits="userSpaceOnUse">
+      <path d="M0 36 36 0" stroke="#fff" stroke-opacity=".22" stroke-width="2"/>
+    </pattern>
+    <style>
+      .thought { transform-box: fill-box; transform-origin: center; animation: drift 5s ease-in-out infinite; }
+      .thought:nth-of-type(2) { animation-delay: -1.6s; }
+      .thought:nth-of-type(3) { animation-delay: -3.1s; }
+      @keyframes drift { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+      @media (prefers-reduced-motion: reduce) { .thought { animation: none; } }
+    </style>
+  </defs>
+
+  <rect width="1000" height="800" rx="34" fill="url(#sky)"/>
+  <circle cx="854" cy="113" r="52" fill="#E5C47D" fill-opacity=".26"/>
+  <path d="M0 590h1000v210H0z" fill="#E6E3D7"/>
+  <path d="M0 626h1000" stroke="#C9C9BA" stroke-width="2"/>
+  <path d="M0 734h1000" stroke="#D3D2C7" stroke-width="2"/>
+
+  <path d="M210 130c0-22 18-40 40-40h600c22 0 40 18 40 40v455H210V130Z" fill="#F6EEDC"/>
+  <path d="M210 170h680v95H210z" fill="#1E6848"/>
+  <path d="M210 258h680v7H210z" fill="#D5B76F"/>
+  <rect x="249" y="113" width="257" height="45" rx="8" fill="#fff" fill-opacity=".96"/>
+  <text x="269" y="144" fill="#176342" font-family="Arial, sans-serif" font-size="25" font-weight="800" letter-spacing="2">NAIVAS</text>
+  <text x="527" y="143" fill="#F7F1E3" font-family="Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="2">NAIROBI · KENYA</text>
+
+  <rect x="246" y="300" width="258" height="247" rx="9" fill="#A8C6B4"/>
+  <rect x="256" y="310" width="238" height="226" rx="5" fill="#D9E7DC"/>
+  <path d="M256 310h238v226H256z" fill="url(#windowLines)"/>
+  <path d="M365 310v226M256 423h238" stroke="#fff" stroke-width="8"/>
+  <rect x="533" y="300" width="321" height="247" rx="9" fill="#EEE2CC"/>
+  <rect x="553" y="319" width="281" height="228" rx="5" fill="#BDD0BD"/>
+  <path d="M553 319h281v228H553z" fill="url(#windowLines)"/>
+  <path d="M693 319v228M553 428h281" stroke="#fff" stroke-width="8"/>
+  <path d="M210 548h680v37H210z" fill="#D4C7AF"/>
+  <path d="M204 585h696" stroke="#A8A392" stroke-width="3"/>
+
+  <path d="M145 590h740" stroke="#B7B8AA" stroke-width="2" stroke-dasharray="11 13"/>
+  <path d="M96 690h182M741 690h153" stroke="#B4B7A9" stroke-width="8" stroke-linecap="round"/>
+
+  <g class="thought" filter="url(#shadow)">
+    <path d="M35 213c0-17 14-31 31-31h200c17 0 31 14 31 31v76c0 17-14 31-31 31h-76l-33 25 8-25H66c-17 0-31-14-31-31v-76Z" fill="#fff" stroke="#B5C9B6" stroke-width="2"/>
+    <circle cx="69" cy="246" r="11" fill="#E5B960"/>
+    <path d="M65 246h8M69 242v8" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+    <text x="89" y="244" fill="#65766A" font-family="Arial, sans-serif" font-size="13" font-weight="700">GROCERIES</text>
+    <text x="89" y="269" fill="#173B32" font-family="Arial, sans-serif" font-size="19" font-weight="800">KSh 1,850</text>
+    <path d="M59 285h205" stroke="#E8ECE4" stroke-width="2"/>
+    <text x="59" y="307" fill="#728177" font-family="Arial, sans-serif" font-size="11">A few things for the house...</text>
+  </g>
+
+  <g class="thought" filter="url(#shadow)">
+    <path d="M702 88c0-16 13-29 29-29h216c16 0 29 13 29 29v72c0 16-13 29-29 29h-86l-25 22 4-22h-109c-16 0-29-13-29-29V88Z" fill="#fff" stroke="#D8C38F" stroke-width="2"/>
+    <circle cx="738" cy="119" r="11" fill="#338460"/>
+    <path d="m733 119 4 4 7-8" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="758" y="117" fill="#65766A" font-family="Arial, sans-serif" font-size="13" font-weight="700">MATATU + LUNCH</text>
+    <text x="738" y="148" fill="#173B32" font-family="Arial, sans-serif" font-size="17" font-weight="800">KSh 740 · KSh 560</text>
+  </g>
+
+  <g class="thought" filter="url(#shadow)">
+    <path d="M35 404c0-15 12-27 27-27h175c15 0 27 12 27 27v63c0 15-12 27-27 27h-73l-24 19 4-19H62c-15 0-27-12-27-27v-63Z" fill="#FFF9EC" stroke="#D8C38F" stroke-width="2"/>
+    <text x="58" y="432" fill="#9A772F" font-family="Arial, sans-serif" font-size="12" font-weight="700">AIRTIME · KSh 300</text>
+    <text x="58" y="457" fill="#173B32" font-family="Arial, sans-serif" font-size="15" font-weight="800">Just a small top-up.</text>
+  </g>
+
+  <g filter="url(#shadow)">
+    <path d="M757 389c0-16 13-29 29-29h171c16 0 29 13 29 29v77c0 16-13 29-29 29h-72l-28 25 6-25h-77c-16 0-29-13-29-29v-77Z" fill="#173B32"/>
+    <text x="783" y="420" fill="#DCC486" font-family="Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="1">HER INNER VOICE</text>
+    <text x="783" y="448" fill="#fff" font-family="Arial, sans-serif" font-size="16" font-weight="700">“Pesa imeenda</text>
+    <text x="783" y="470" fill="#fff" font-family="Arial, sans-serif" font-size="16" font-weight="700">wapi tena?”</text>
+  </g>
+
+  <path d="M398 321c-31-43-32-107-2-145 24-31 66-41 104-34 46 8 76 41 83 83 7 41-9 87-31 113l-153-17Z" fill="#181A17"/>
+  <path d="M412 257c0-49 37-89 84-89 48 0 86 39 86 88v68c0 47-38 85-86 85-47 0-84-38-84-85v-67Z" fill="#9A5E43"/>
+  <path d="M411 263c10-9 21-16 33-20 1 31 4 65 15 83-14-9-24-25-30-42-5 24-1 48 10 69-22-12-33-41-28-70Z" fill="#181A17"/>
+  <path d="M548 224c20 17 30 39 32 68 2 29-7 54-22 74 7-32 4-59-5-81-4 17-12 30-23 39 8-30 7-62-2-94l20-6Z" fill="#181A17"/>
+  <path d="M449 284c10-8 22-10 34-6M516 278c11-6 23-5 33 2" stroke="#38251F" stroke-width="8" stroke-linecap="round"/>
+  <ellipse cx="469" cy="305" rx="5" ry="7" fill="#211A17"/>
+  <ellipse cx="535" cy="305" rx="5" ry="7" fill="#211A17"/>
+  <path d="M495 311c-4 13-8 23-9 27 6 5 13 6 20 2" stroke="#75432F" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="506" cy="355" rx="11" ry="14" fill="#492B25"/>
+  <path d="M480 366c12 7 28 7 41-1" stroke="#F0B39A" stroke-width="3" stroke-linecap="round"/>
+  <path d="M446 278c-9 36-4 75 13 102-25-11-40-35-42-65-2-31 6-55 22-75l7 38Z" fill="#181A17"/>
+  <path d="M548 269c18 32 17 72-1 107 27-16 40-43 39-74-1-24-8-44-22-59l-16 26Z" fill="#181A17"/>
+  <circle cx="431" cy="336" r="7" fill="#E6B760"/>
+  <circle cx="572" cy="336" r="7" fill="#E6B760"/>
+
+  <path d="M456 390h90v58h-90z" fill="#9A5E43"/>
+  <path d="M430 431c21-21 49-31 82-30 35 1 62 12 81 36l46 164H363l35-139c6-15 16-25 32-31Z" fill="url(#shirt)" stroke="#174E39" stroke-width="4"/>
+  <path d="M466 406c10 14 21 21 32 21 12 0 23-7 33-20" stroke="#DDE9D8" stroke-width="4" stroke-linecap="round"/>
+  <path d="m468 421 33 39 34-38 24 22-20 46-37 34-39-34-18-46 23-23Z" fill="#E8EFE4"/>
+  <path d="m470 423 31 38 32-38 13 12-17 42-28 27-29-27-16-42 14-12Z" fill="#2B7954"/>
+
+  <path d="M398 447c-26 13-39 37-42 70l-16 89c-2 14 7 27 20 30 14 3 27-6 31-19l24-82 29-57-46-31Z" fill="#9A5E43"/>
+  <path d="M597 445c30 17 44 43 48 76l9 71c2 15-8 29-23 31-15 2-27-8-29-22l-15-62-35-68 45-26Z" fill="#9A5E43"/>
+
+  <path d="M366 583c-9 1-17 6-22 13l-12 20 39 17 18-21-3-18-20-11Z" fill="#9A5E43"/>
+  <path d="M631 581c11 1 20 7 25 16l12 20-40 15-18-22 3-17 18-12Z" fill="#9A5E43"/>
+
+  <path d="M428 595h161l-10 117H434l-6-117Z" fill="#243B34"/>
+  <path d="m428 595 80 13 81-13-5 45-75 9-76-9-5-45Z" fill="#304B40"/>
+  <path d="m434 712-7 55c0 10 8 18 18 18h42c10 0 18-8 18-18v-55h-71Z" fill="#202824"/>
+  <path d="m508 712v55c0 10 8 18 18 18h40c10 0 18-8 18-18l-7-55h-69Z" fill="#202824"/>
+  <path d="M426 775h84v10h-84c-7 0-12-5-12-10v-2c0-5 4-9 9-10l13-3-2 25h-12ZM507 775h84c5 0 9 4 9 9v2c0 5-5 10-12 10h-84l-2-25 13 3-8-10Z" fill="#F5F0E4"/>
+  <path d="M430 638h74M513 638h67" stroke="#778C7E" stroke-width="4" stroke-linecap="round"/>
+
+  <g transform="rotate(-8 380 560)">
+    <rect x="348" y="505" width="61" height="92" rx="10" fill="#173B32"/>
+    <rect x="354" y="513" width="49" height="74" rx="5" fill="#F2D992"/>
+    <path d="M366 526h25M366 534h20M366 558h25M366 566h18" stroke="#63826A" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="378" cy="578" r="3" fill="#D18D4F"/>
+  </g>
+
+  <path d="M666 592h47l35 78h-95l13-78Z" fill="#C68B52" stroke="#A66D3B" stroke-width="3"/>
+  <path d="M676 592c0-14 8-23 16-23s17 9 17 23" stroke="#A66D3B" stroke-width="5" stroke-linecap="round"/>
+  <path d="M680 622c8-13 18-17 29-11 8 5 11 13 8 22-15 6-28 2-37-11Z" fill="#E5B750"/>
+  <path d="M693 642c7-13 19-16 29-7 6 6 7 13 4 21-13 5-24 1-33-14Z" fill="#6A9B5E"/>
+
+  <path d="M324 184c38-39 93-58 144-49" stroke="#C2984E" stroke-width="2" stroke-linecap="round" stroke-dasharray="3 9"/>
+  <circle cx="323" cy="184" r="4" fill="#C2984E"/>
+  <path d="M691 202c-32 22-58 49-73 83" stroke="#7DAD8A" stroke-width="2" stroke-linecap="round" stroke-dasharray="3 9"/>
+  <circle cx="618" cy="286" r="4" fill="#7DAD8A"/>
+  <circle cx="316" cy="368" r="5" fill="#D9B967"/>
+  <circle cx="679" cy="360" r="5" fill="#D9B967"/>
+</svg>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useStore } from '@/store'
 import { BottomNav, QuickActionSheet } from '@/components/Nav'
 import { OfflineBanner } from '@/components/Shared'
@@ -16,7 +16,6 @@ import { HomeScreen } from '@/screens/HomeScreen'
 import { EnvelopesScreen } from '@/screens/EnvelopesScreen'
 import { SavingsScreen } from '@/screens/SavingsScreen'
 import { LoansScreen } from '@/screens/LoansScreen'
-import { GoalsScreen } from '@/screens/GoalsScreen'
 import { RoutineScreen } from '@/screens/RoutineScreen'
 import { JournalScreen } from '@/screens/JournalScreen'
 import { PlanScreen } from '@/screens/PlanScreen'
@@ -31,6 +30,10 @@ import { ConfirmIdentityScreen } from '@/screens/ConfirmIdentityScreen'
 import { VerifyReturnScreen } from '@/screens/VerifyReturnScreen'
 import { RecoveryCodeScreen } from '@/screens/RecoveryCodeScreen'
 import { ResetPinScreen } from '@/screens/ResetPinScreen'
+import { PrivacyScreen } from '@/screens/PrivacyScreen'
+import { TermsScreen } from '@/screens/TermsScreen'
+import { ContactScreen } from '@/screens/ContactScreen'
+import { VisionScreen } from '@/screens/VisionScreen'
 import { getToken, refreshAccessToken } from '@/lib/api'
 import { getMeta } from '@/lib/db'
 import { unwrapDekWithDeviceKey } from '@/lib/crypto'
@@ -39,8 +42,9 @@ import { unwrapDekWithDeviceKey } from '@/lib/crypto'
 
 function AppGuard() {
   const { accessToken, _hasHydrated, dek, deviceKey, setDek, setLastActive,
-          lastActive, lastVerifiedAt, lastFullAuthAt, autoLockMinutes, theme, setOnline } = useStore()
+          lastActive, lastVerifiedAt, autoLockMinutes, theme, setOnline } = useStore()
   const navigate = useNavigate()
+  const location = useLocation()
   const [checked, setChecked] = useState(false)
   const [plusOpen, setPlusOpen] = useState(false)
 
@@ -67,9 +71,25 @@ function AppGuard() {
   }, [setLastActive])
 
   useEffect(() => {
+    if (!_hasHydrated || !checked || !dek) return
+
+    const timer = window.setInterval(() => {
+      const state = useStore.getState()
+      if (!state.dek) return
+      const idleLimit = state.autoLockMinutes * 60 * 1000
+      if (Date.now() - state.lastActive < idleLimit) return
+      state.setDek(null)
+      navigate('/lock', { replace: true, state: { returnTo: location.pathname + location.search } })
+    }, 1000)
+
+    return () => window.clearInterval(timer)
+  }, [_hasHydrated, checked, dek, navigate, location.pathname, location.search])
+
+  useEffect(() => {
     if (!_hasHydrated) return
 
     const run = async () => {
+      const returnTo = location.pathname + location.search
       let token = accessToken || getToken()
 
       // Condition 1: no access token — try refresh first (Flow D: expired session)
@@ -80,27 +100,27 @@ function AppGuard() {
           if (token) useStore.getState().setAuth(token, useStore.getState().userId ?? '', useStore.getState().planTier)
         }
         if (!token) {
-          const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000
-          const usedRecentlyEnough = lastFullAuthAt > 0 && (Date.now() - lastFullAuthAt) < SEVEN_DAYS_MS
-          navigate(usedRecentlyEnough ? '/lock' : '/welcome', { replace: true })
-          setChecked(true); return
+          // Existing registered user → PIN lock. Never-registered → welcome.
+          const hasAccount = !!useStore.getState().userId
+          navigate(hasAccount ? '/lock' : '/welcome', { replace: true, state: hasAccount ? { returnTo } : undefined })
+          return
         }
       }
 
       // Condition 3: valid session but no device-wrapped key → new device
       const deviceWrapped = await getMeta<string>('device_wrapped_dek')
-      if (!deviceWrapped) { navigate('/unlock/new-device', { replace: true }); setChecked(true); return }
+      if (!deviceWrapped) { navigate('/unlock/new-device', { replace: true }); return }
 
       // Condition 4a: known device but away for 30 days → email re-verification (no PIN)
       const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000
       if (Date.now() - lastVerifiedAt > THIRTY_DAYS_MS) {
-        navigate('/confirm-identity', { replace: true }); setChecked(true); return
+        navigate('/confirm-identity', { replace: true }); return
       }
 
       // Condition 4b: device key exists but idle lock time has passed
       const idleMs = Date.now() - lastActive
       const lockMs = autoLockMinutes * 60 * 1000
-      if (idleMs > lockMs && !dek) { navigate('/lock', { replace: true }); setChecked(true); return }
+      if (idleMs > lockMs && !dek) { navigate('/lock', { replace: true, state: { returnTo } }); return }
 
       // Condition 5: valid session, device key, no lock needed — load DEK if not in memory
       if (!dek) {
@@ -108,10 +128,10 @@ function AppGuard() {
           try {
             const loadedDek = await unwrapDekWithDeviceKey(deviceWrapped, deviceKey)
             setDek(loadedDek)
-          } catch { navigate('/lock', { replace: true }); setChecked(true); return }
+          } catch { navigate('/lock', { replace: true, state: { returnTo } }); return }
         } else {
           // deviceKey lost (page reload) — must re-enter PIN to restore DEK
-          navigate('/lock', { replace: true }); setChecked(true); return
+          navigate('/lock', { replace: true, state: { returnTo } }); return
         }
       }
 
@@ -131,7 +151,7 @@ function AppGuard() {
           <Route path="envelopes" element={<EnvelopesScreen />} />
           <Route path="savings"   element={<SavingsScreen />} />
           <Route path="loans"     element={<LoansScreen />} />
-          <Route path="goals"     element={<GoalsScreen />} />
+          <Route path="goals"     element={<Navigate to="/app/savings?tab=goals" replace />} />
           <Route path="routine"   element={<RoutineScreen />} />
           <Route path="journal"   element={<JournalScreen />} />
           <Route path="plan"      element={<PlanScreen />} />
@@ -155,6 +175,7 @@ export function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/"                  element={<LandingScreen />} />
+        <Route path="/vision"            element={<VisionScreen />} />
         <Route path="/demo"              element={<DemoScreen />} />
         <Route path="/welcome"           element={<WelcomeScreen />} />
         <Route path="/verify"            element={<VerifyScreen />} />
@@ -167,6 +188,9 @@ export function App() {
         <Route path="/verify-return"     element={<VerifyReturnScreen />} />
         <Route path="/unlock/recovery"   element={<RecoveryCodeScreen />} />
         <Route path="/reset-pin"         element={<ResetPinScreen />} />
+        <Route path="/privacy"           element={<PrivacyScreen />} />
+        <Route path="/terms"             element={<TermsScreen />} />
+        <Route path="/contact"           element={<ContactScreen />} />
         <Route path="/admin"             element={<AdminScreen />} />
         <Route path="/app/*"             element={<AppGuard />} />
       </Routes>

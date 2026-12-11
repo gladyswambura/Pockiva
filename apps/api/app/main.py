@@ -40,6 +40,7 @@ app.add_middleware(
 
 # Routers — imported here to avoid circular imports
 from app.modules.auth.router import router as auth_router  # noqa: E402
+from app.modules.bills.router import router as bills_router  # noqa: E402
 from app.modules.envelopes.router import router as envelopes_router  # noqa: E402
 from app.modules.envelopes.goals_router import router as goals_router  # noqa: E402
 from app.modules.ledger_api.router import router as ledger_router  # noqa: E402
@@ -52,6 +53,7 @@ from app.modules.admin.router import router as admin_router  # noqa: E402
 PREFIX = "/api/v1"
 
 app.include_router(auth_router, prefix=PREFIX)
+app.include_router(bills_router, prefix=PREFIX)
 app.include_router(envelopes_router, prefix=PREFIX)
 app.include_router(ledger_router, prefix=PREFIX)
 app.include_router(loans_router, prefix=PREFIX)

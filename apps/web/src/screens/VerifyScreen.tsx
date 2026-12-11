@@ -9,13 +9,17 @@ export function VerifyScreen() {
   const navigate = useNavigate()
   const location = useLocation()
   const state = location.state as { identifier: string; name?: string; isSignIn?: boolean; devCode?: string } | null
-  const { setAuth, setLastFullAuthAt } = useStore()
+  const { setAuth } = useStore()
 
   const [digits, setDigits] = useState(['', '', '', '', '', ''])
   const [error, setError] = useState('')
+  const [accountAction, setAccountAction] = useState<'sign_in' | 'sign_up' | null>(null)
   const [busy, setBusy] = useState(false)
+  const [resendBusy, setResendBusy] = useState(false)
+  const [devCode, setDevCode] = useState(state?.devCode ?? '')
   const [resendSecs, setResendSecs] = useState(30)
   const inputs = useRef<(HTMLInputElement | null)[]>([])
+  const isPhone = state?.identifier.startsWith('+') ?? false
 
   useEffect(() => {
     if (!state?.identifier) { navigate('/welcome', { replace: true }); return }
@@ -55,19 +59,49 @@ export function VerifyScreen() {
     if (busy) return
     setBusy(true)
     setError('')
+    setAccountAction(null)
     try {
       const res = await fetch('/api/v1/auth/otp/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: state!.identifier, code }),
+        body: JSON.stringify({ identifier: state!.identifier, code, intent: state!.isSignIn ? 'sign_in' : 'sign_up' }),
       })
-      const tokens = await res.json().catch(() => null) as { access_token?: string; refresh_token?: string; detail?: string } | null
-      if (!res.ok || !tokens?.access_token || !tokens.refresh_token)
-        throw new Error(tokens?.detail ?? 'Invalid code.')
+      const tokens = await res.json().catch(() => null) as {
+        access_token?: string
+        refresh_token?: string
+        detail?: string | { code?: string; message?: string }
+      } | null
+      if (!res.ok || !tokens?.access_token || !tokens.refresh_token) {
+        const code = typeof tokens?.detail === 'object' ? tokens.detail.code : undefined
+        if (code === 'ACCOUNT_NOT_FOUND') setAccountAction('sign_up')
+        if (code === 'ACCOUNT_EXISTS') setAccountAction('sign_in')
+        const detail = typeof tokens?.detail === 'string' ? tokens.detail : tokens?.detail?.message
+        throw new Error(res.status === 502 || res.status === 503
+          ? 'Verification is temporarily unavailable. Please try again later.'
+          : detail ?? 'Invalid code.')
+      }
       setTokens(tokens.access_token, tokens.refresh_token)
-      const profile = await apiFetch<{ id: string; plan_tier: string; display_name: string | null; email: string | null }>('/auth/me')
+      const profile = await apiFetch<{
+        id: string
+        plan_tier: string
+        display_name: string | null
+        email: string | null
+        country: string
+        locale: string
+        base_currency: string
+        currency_minor_unit_digits: number
+        timezone: string
+      }>('/auth/me')
       setAuth(tokens.access_token, profile.id, profile.plan_tier)
-      setLastFullAuthAt(Date.now())
+      useStore.getState().setLastActive(Date.now())
+      useStore.getState().setLastVerifiedAt(Date.now())
+      useStore.getState().setPrefs({
+        country: profile.country,
+        locale: profile.locale,
+        currency: profile.base_currency,
+        currencyMinorUnitDigits: profile.currency_minor_unit_digits,
+        timezone: profile.timezone,
+      })
       await setMeta('user_email', profile.email ?? state!.identifier)
       if (profile.display_name) await setMeta('user_name', profile.display_name)
 
@@ -98,32 +132,62 @@ export function VerifyScreen() {
   }
 
   const resend = async () => {
-    if (resendSecs > 0) return
-    setResendSecs(30)
+    if (resendSecs > 0 || resendBusy) return
     setError('')
-    await fetch('/api/v1/auth/otp/request', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier: state!.identifier }),
-    })
+    setAccountAction(null)
+    setResendBusy(true)
+    try {
+      const response = await fetch('/api/v1/auth/otp/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: state!.identifier, intent: state!.isSignIn ? 'sign_in' : 'sign_up' }),
+      })
+      const result = await response.json().catch(() => null) as {
+        _dev_code?: string
+        detail?: string | { code?: string; message?: string }
+      } | null
+      if (!response.ok || !result) {
+        const code = typeof result?.detail === 'object' ? result.detail.code : undefined
+        if (code === 'ACCOUNT_NOT_FOUND') setAccountAction('sign_up')
+        if (code === 'ACCOUNT_EXISTS') setAccountAction('sign_in')
+        const detail = typeof result?.detail === 'string' ? result.detail : result?.detail?.message
+        throw new Error(response.status === 502 || response.status === 503
+          ? 'Verification is temporarily unavailable. Please try again later.'
+          : detail ?? `Could not resend code (HTTP ${response.status}).`)
+      }
+      setDevCode(result._dev_code ?? '')
+      setDigits(['', '', '', '', '', ''])
+      inputs.current[0]?.focus()
+      setResendSecs(30)
+    } catch (e) {
+      setError(e instanceof TypeError
+        ? 'Could not connect to the verification service. Check your connection and try again.'
+        : e instanceof Error ? e.message : 'Could not resend verification code.')
+    } finally {
+      setResendBusy(false)
+    }
   }
 
   return (
     <div className="auth-page">
-      <button className="auth-back-btn" onClick={() => navigate('/welcome')} aria-label="Back">← Back</button>
+      <button className="auth-back-btn" onClick={() => navigate(state?.isSignIn ? '/welcome?signin=1' : '/welcome', { state: { identifier: state?.identifier } })} aria-label="Back">← Back</button>
       <div className="auth-card">
         <div className="auth-logo">
           <img src="/icon.svg" alt="Pockiva" className="auth-icon" />
           <span className="auth-wordmark"><BrandWordmark /></span>
         </div>
 
-        <h2 className="auth-heading">Check your email.</h2>
-        <p className="auth-sub">We sent a 6-digit code to <strong>{state?.identifier}</strong>.</p>
+        <h2 className="auth-heading">{isPhone ? 'Check your phone.' : 'Check your email.'}</h2>
+        <p className="auth-sub">
+          {devCode
+            ? <>Development mode: no message was sent. Use the test code below for <strong>{state?.identifier}</strong>.</>
+            : <>We sent a 6-digit code {isPhone ? 'by SMS' : 'by email'} to <strong>{state?.identifier}</strong>.</>}
+        </p>
 
-        {state?.devCode && (
+        {devCode && (
           <div className="auth-dev-code">
             <span>Dev code</span>
-            <strong>{state.devCode}</strong>
+            <strong>{devCode}</strong>
           </div>
         )}
 
@@ -131,6 +195,7 @@ export function VerifyScreen() {
           {digits.map((d, i) => (
             <input
               key={i}
+              aria-label={`Verification code digit ${i + 1}`}
               ref={el => { inputs.current[i] = el }}
               value={d}
               onChange={e => handleChange(i, e.target.value)}
@@ -144,6 +209,11 @@ export function VerifyScreen() {
         </div>
 
         {error && <p className="auth-error" role="alert">{error}</p>}
+        {accountAction && (
+          <button className="auth-link" onClick={() => navigate(accountAction === 'sign_in' ? '/welcome?signin=1' : '/welcome', { state: { identifier: state?.identifier } })}>
+            {accountAction === 'sign_in' ? 'Go to sign in' : 'Go to sign up'}
+          </button>
+        )}
 
         <button
           className="auth-btn-primary"
@@ -156,7 +226,7 @@ export function VerifyScreen() {
         <p className="auth-switch">
           {resendSecs > 0
             ? `Resend in ${resendSecs}s`
-            : <button onClick={resend} className="auth-link">Resend code</button>
+            : <button onClick={resend} className="auth-link" disabled={resendBusy}>{resendBusy ? 'Sending…' : 'Resend code'}</button>
           }
         </p>
       </div>

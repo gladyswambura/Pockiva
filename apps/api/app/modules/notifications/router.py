@@ -3,13 +3,13 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
-from app.core.models import Device, NotificationPref
+from app.core.models import Device, InAppNotification, NotificationPref
 from app.core.security import get_current_user_id
 
 router = APIRouter(tags=["notifications"])
@@ -44,6 +44,60 @@ class PrefPatchIn(BaseModel):
 class DeviceIn(BaseModel):
     push_token: str
     platform: str  # web | android | ios
+
+
+@router.get("/notifications")
+async def list_notifications(
+    limit: int = 50,
+    db: AsyncSession = Depends(get_db),
+    user_id: str = Depends(get_current_user_id),
+) -> dict:
+    limit = max(1, min(limit, 100))
+    rows = (await db.scalars(
+        select(InAppNotification)
+        .where(InAppNotification.user_id == user_id)
+        .order_by(InAppNotification.created_at.desc())
+        .limit(limit)
+    )).all()
+    unread_count = await db.scalar(
+        select(func.count(InAppNotification.id)).where(
+            InAppNotification.user_id == user_id,
+            InAppNotification.read_at.is_(None),
+        )
+    )
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "title": row.title,
+                "message": row.message,
+                "created_at": row.created_at.isoformat(),
+                "read_at": row.read_at.isoformat() if row.read_at else None,
+            }
+            for row in rows
+        ],
+        "unread_count": unread_count or 0,
+    }
+
+
+@router.post("/notifications/{notification_id}/read", status_code=204)
+async def mark_notification_read(
+    notification_id: str,
+    db: AsyncSession = Depends(get_db),
+    user_id: str = Depends(get_current_user_id),
+) -> Response:
+    row = await db.scalar(
+        select(InAppNotification).where(
+            InAppNotification.id == notification_id,
+            InAppNotification.user_id == user_id,
+        )
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Notification not found.")
+    if row.read_at is None:
+        row.read_at = datetime.now(UTC).replace(tzinfo=None)
+        await db.commit()
+    return Response(status_code=204)
 
 
 @router.get("/notification-prefs", response_model=list[PrefOut])

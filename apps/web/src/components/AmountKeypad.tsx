@@ -1,12 +1,6 @@
 import { useState } from 'react'
-
-// Approximate KES→USD rate. In production this would come from an API.
-const KES_TO_USD = 1 / 129
-
-function fmtUsd(kes: number) {
-  const usd = (kes / 100) * KES_TO_USD
-  return usd.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 })
-}
+import { currencyFractionDigits, formatMoney, parseMinorUnits } from '@/lib/money'
+import { useStore } from '@/store'
 
 interface Props {
   onConfirm: (cents: number) => void
@@ -15,24 +9,30 @@ interface Props {
   confirmLabel?: string
   onSecondary?: (cents: number) => void
   secondaryLabel?: string
+  disabled?: boolean
 }
 
-export function AmountKeypad({ onConfirm, maxCents, label, confirmLabel, onSecondary, secondaryLabel }: Props) {
+export function AmountKeypad({ onConfirm, maxCents, label, confirmLabel, onSecondary, secondaryLabel, disabled = false }: Props) {
   const [raw, setRaw] = useState('')
+  const { currency, locale } = useStore()
+  const fractionDigits = currencyFractionDigits(currency)
 
-  const cents = Math.round(parseFloat(raw || '0') * 100)
-  const display = raw ? `KES ${raw}` : `KES 0`
+  const cents = parseMinorUnits(raw || '0', currency)
+  const display = raw ? `${currency} ${raw}` : `${currency} 0`
   const isOver = maxCents !== undefined && cents > maxCents
 
   const press = (key: string) => {
     if (key === '⌫') { setRaw(r => r.slice(0, -1)); return }
+    if (key === '.' && fractionDigits === 0) return
     if (key === '.' && raw.includes('.')) return
-    if (raw.split('.')[1]?.length >= 2) return
+    if (raw.split('.')[1]?.length >= fractionDigits) return
     if (raw === '0' && key !== '.') { setRaw(key); return }
     setRaw(r => r + key)
   }
 
-  const keys = ['1','2','3','4','5','6','7','8','9','.','0','⌫']
+  const keys = fractionDigits === 0
+    ? ['1','2','3','4','5','6','7','8','9','0','⌫']
+    : ['1','2','3','4','5','6','7','8','9','.','0','⌫']
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
@@ -49,14 +49,9 @@ export function AmountKeypad({ onConfirm, maxCents, label, confirmLabel, onSecon
         >
           {display}
         </div>
-        {cents > 0 && (
-          <div style={{ fontSize: 13, color: 'var(--color-text-muted)', marginTop: 3, fontVariantNumeric: 'tabular-nums' }}>
-            ≈ {fmtUsd(cents)}
-          </div>
-        )}
         {isOver && maxCents !== undefined && (
           <div style={{ color: 'var(--color-danger)', fontSize: 13, marginTop: 4 }}>
-            Only KES {(maxCents / 100).toLocaleString()} available
+            Only {formatMoney(maxCents, currency, locale)} available
           </div>
         )}
       </div>
@@ -83,27 +78,27 @@ export function AmountKeypad({ onConfirm, maxCents, label, confirmLabel, onSecon
 
       <button
         onClick={() => { if (cents > 0 && !isOver) onConfirm(cents) }}
-        disabled={cents <= 0 || isOver}
+        disabled={disabled || cents <= 0 || isOver}
         style={{
           height: 52, background: 'var(--color-primary)', color: 'var(--color-on-primary)',
           border: 'none', borderRadius: 'var(--radius-card)', fontSize: 16,
-          fontWeight: 700, cursor: cents > 0 && !isOver ? 'pointer' : 'not-allowed',
-          opacity: cents > 0 && !isOver ? 1 : 0.5,
+          fontWeight: 700,           cursor: !disabled && cents > 0 && !isOver ? 'pointer' : 'not-allowed',
+          opacity: !disabled && cents > 0 && !isOver ? 1 : 0.5,
           transition: 'opacity var(--dur-fast)',
         }}
       >
-        {confirmLabel ?? 'Confirm'}{cents > 0 ? ` · KES ${(cents / 100).toLocaleString()}` : ''}
+        {confirmLabel ?? 'Confirm'}{cents > 0 ? ` · ${formatMoney(cents, currency, locale)}` : ''}
       </button>
 
       {onSecondary && secondaryLabel && (
         <button
           onClick={() => { if (cents > 0 && !isOver) onSecondary(cents) }}
-          disabled={cents <= 0 || isOver}
+          disabled={disabled || cents <= 0 || isOver}
           style={{
             height: 48, background: 'var(--color-accent)', color: 'var(--color-accent-ink)',
             border: 'none', borderRadius: 'var(--radius-card)', fontSize: 14,
             fontWeight: 700, cursor: cents > 0 && !isOver ? 'pointer' : 'not-allowed',
-            opacity: cents > 0 && !isOver ? 1 : 0.5,
+            opacity: !disabled && cents > 0 && !isOver ? 1 : 0.5,
             transition: 'opacity var(--dur-fast)',
           }}
         >

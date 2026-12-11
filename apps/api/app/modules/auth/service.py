@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -22,10 +23,29 @@ from app.core.security import (
 from app.workers.notifications import send_otp_email, send_otp_sms
 
 
-async def request_otp(session: AsyncSession, identifier: str) -> str:
+async def request_otp(
+    session: AsyncSession,
+    identifier: str,
+    intent: Literal["sign_in", "sign_up"] | None = None,
+) -> str:
     """Create an OTP, store its hash, return the plaintext code (caller sends it)."""
+    if intent == "sign_in" and await _find_user(session, identifier, identifier.startswith("+")) is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "ACCOUNT_NOT_FOUND", "message": "No account found. Please sign up."},
+        )
     code = generate_otp()
     expires = datetime.now(UTC).replace(tzinfo=None) + timedelta(minutes=settings.otp_expire_minutes)
+    existing_tokens = (
+        await session.scalars(
+            select(OtpToken).where(
+                OtpToken.identifier == identifier,
+                OtpToken.used.is_(False),
+            )
+        )
+    ).all()
+    for existing in existing_tokens:
+        existing.used = True
     token = OtpToken(
         id=str(uuid.uuid4()),
         identifier=identifier,
@@ -34,15 +54,31 @@ async def request_otp(session: AsyncSession, identifier: str) -> str:
     )
     session.add(token)
     await session.commit()
-    # Send OTP via SMS or email
-    if identifier.startswith("+"):
-        send_otp_sms(identifier, code)
-    elif "@" in identifier:
-        send_otp_email(identifier, code)
+    if settings.app_env != "local":
+        delivered = (
+            send_otp_sms(identifier, code)
+            if identifier.startswith("+")
+            else send_otp_email(identifier, code)
+        )
+        if not delivered:
+            token.used = True
+            await session.commit()
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail={
+                    "code": "OTP_DELIVERY_UNAVAILABLE",
+                    "message": "We couldn't deliver your verification code. Please try again later.",
+                },
+            )
     return code
 
 
-async def verify_otp(session: AsyncSession, identifier: str, code: str) -> tuple[str, str]:
+async def verify_otp(
+    session: AsyncSession,
+    identifier: str,
+    code: str,
+    intent: Literal["sign_in", "sign_up"] | None = None,
+) -> tuple[str, str]:
     """
     Verify OTP. Returns (access_token, refresh_token).
     Creates the user and their wallet+savings accounts on first login.
@@ -73,9 +109,22 @@ async def verify_otp(session: AsyncSession, identifier: str, code: str) -> tuple
 
     token.used = True
 
-    # Upsert user
     is_phone = identifier.startswith("+")
-    user = await _get_or_create_user(session, identifier, is_phone)
+    user = await _find_user(session, identifier, is_phone)
+    if intent == "sign_in" and user is None:
+        await session.commit()
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "ACCOUNT_NOT_FOUND", "message": "No account found. Sign up to create one."},
+        )
+    if intent == "sign_up" and user is not None:
+        await session.commit()
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "ACCOUNT_EXISTS", "message": "An account already exists. Sign in instead."},
+        )
+    if user is None:
+        user = await _create_user(session, identifier, is_phone)
 
     access = create_access_token(user.id)
     refresh_raw = create_refresh_token()
@@ -130,16 +179,16 @@ async def logout_all(session: AsyncSession, user_id: str) -> None:
     await session.commit()
 
 
-async def _get_or_create_user(session: AsyncSession, identifier: str, is_phone: bool) -> User:
+async def _find_user(session: AsyncSession, identifier: str, is_phone: bool) -> User | None:
     if is_phone:
         result = await session.scalars(select(User).where(User.phone_e164 == identifier))
     else:
         result = await session.scalars(select(User).where(User.email == identifier))
 
-    user = result.first()
-    if user:
-        return user
+    return result.first()
 
+
+async def _create_user(session: AsyncSession, identifier: str, is_phone: bool) -> User:
     user = User(
         id=str(uuid.uuid4()),
         phone_e164=identifier if is_phone else None,

@@ -10,8 +10,12 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from passlib.context import CryptContext
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.db import get_db
+from app.core.models import AdminMember, User
 
 _pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
 _bearer = HTTPBearer()
@@ -75,15 +79,47 @@ def decode_access_token(token: str) -> str:
 
 async def get_current_user_id(
     creds: HTTPAuthorizationCredentials = Depends(_bearer),
+    db: AsyncSession = Depends(get_db),
 ) -> str:
-    return decode_access_token(creds.credentials)
+    user_id = decode_access_token(creds.credentials)
+    user = await db.scalar(select(User).where(User.id == user_id))
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    return user_id
+
+
+async def get_current_admin_member(
+    user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> AdminMember:
+    """Require an active admin invitation attached to this authenticated user."""
+    member = await db.scalar(
+        select(AdminMember).where(
+            AdminMember.user_id == user_id,
+            AdminMember.status == "active",
+        )
+    )
+    if not member:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required.")
+    return member
 
 
 async def get_current_admin_user_id(
-    user_id: str = Depends(get_current_user_id),
+    member: AdminMember = Depends(get_current_admin_member),
 ) -> str:
-    """Require both a valid user session and explicit admin allowlisting."""
-    admin_ids = {item.strip() for item in settings.admin_user_ids.split(",") if item.strip()}
-    if user_id not in admin_ids:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required.")
-    return user_id
+    if not member.user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin account is not activated.")
+    return member.user_id
+
+
+def require_admin_roles(*roles: str):
+    async def check_role(
+        member: AdminMember = Depends(get_current_admin_member),
+    ) -> str:
+        if member.role != "super_admin" and member.role not in roles:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin role does not allow this action.")
+        if not member.user_id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin account is not activated.")
+        return member.user_id
+
+    return check_role

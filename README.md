@@ -2,15 +2,42 @@
 
 Privacy-first envelope budgeting for Kenya.
 
-## Quick start
+## Frontend-only development
+
+The landing page and browser-only demo do not need Docker or the API:
 
 ```bash
-docker compose -f infra/docker-compose.yml up -d db redis api
-docker compose -f infra/docker-compose.yml exec api alembic upgrade head
+cd apps/web
+npm install
+npm run dev
+```
+
+The landing page's optional 90-second video uses `VITE_EXPLAINER_VIDEO_URL` in `apps/web/.env.local`. Set it to a hosted video URL or a file under `apps/web/public`; if unset, the player shows a ready-to-connect message. This `VITE_` value is public and must not contain secrets.
+
+Sign-in and sign-up do require the API and its database. If those services are stopped, the Vite proxy cannot reach `localhost:8000` and OTP requests will fail. You do not need the worker or scheduler just to test OTP.
+
+## Full local API
+
+```bash
+docker compose -f infra/docker-compose.yml up -d --build db redis api
+docker compose -f infra/docker-compose.yml run --rm --no-deps api alembic upgrade head
 cd apps/web && npm install && npm run dev
 ```
 
-Start Docker Desktop before running Compose. The API container serves the web app through the Vite development proxy at `http://localhost:5173`. If you run the API directly on the host instead, copy `apps/api/.env.example` to `apps/api/.env`, install `apps/api` with its dev extras, run `alembic upgrade head`, then run Uvicorn from the `apps/api` directory.
+Start Docker Desktop before running Compose. Vite serves the web app at `http://localhost:5173` and proxies `/api` requests to the API at `http://localhost:8000`. Compose uses PostgreSQL, which is separate from the host's local SQLite database. Back up any existing database before migrating it. Rebuild the API image after changing Python dependencies; otherwise its installed packages may be out of date. Start the `db`, `redis`, and `api` services when you need authentication or API-backed screens; stop them when you return to frontend-only work. If you run the API directly on the host instead, copy `apps/api/.env.example` to `apps/api/.env`, install `apps/api` with its dev extras, run `alembic upgrade head`, then run Uvicorn from the `apps/api` directory.
+
+The Vite proxy is development-only. A deployment must route `/api` to the API service (or configure an API base URL), set `APP_ENV` to a non-local value, and provide working SMTP and Africa's Talking credentials for email and SMS OTP. Never expose the local development OTP code in a deployed environment.
+
+For managed PostgreSQL staging, supply `DATABASE_URL` securely using the
+`postgresql+asyncpg` driver and `?ssl=verify-full`; set `PGSSLROOTCERT` to a
+trusted CA bundle available to the API, migration process, and worker. The
+worker translates this SSL option to psycopg2's `sslmode`. Provider-generated
+URLs may contain options unsupported by asyncpg; verify them rather than
+pasting a libpq URL unchanged. Never commit or share the connection string.
+Use a separate disposable database for tests and set `TEST_DATABASE_URL` to
+it: the API test fixture creates and drops tables there. The fixture rejects
+an identical PostgreSQL host and database, but cannot detect aliases that
+refer to the same database.
 
 ## Structure
 
@@ -31,18 +58,18 @@ pockiva/
 - **Part 3** — PWA: React app, all screens, offline support, client-side encryption
 - **Part 4** — Notifications, subscriptions, admin console
 
-## Local admin console
+## Admin console
 
-The admin UI is available at `http://localhost:5173/admin` while the web dev server is running. It uses the normal OTP identity flow, but only accounts explicitly listed in `ADMIN_USER_IDS` are authorised for admin API access.
+The admin console is available at `http://localhost:5173/admin`. Admin sign-in is invite-only and email OTP based; it does not offer admin self-registration. `SUPER_ADMIN_EMAIL` identifies the initial super-admin (defaults to `gladyswahito7@gmail.com`). Set it in `apps/api/.env` before the first admin sign-in if you need a different owner. Apply database changes with `alembic upgrade head`.
 
-When running the API on the host, use `localhost` for the database and Redis URLs in `apps/api/.env`. Docker Compose overrides those URLs with its internal service names.
+The super-admin can invite admins and assign one of these least-privilege roles:
 
-1. Start the database and API using the Quick start steps above, then start the web app with `cd apps/web && npm install && npm run dev`.
-2. Open `/admin`, enter the email or phone number for the admin account, and request a code. With `APP_ENV=local`, the API displays the development verification code in the page.
-3. Verify the code. If this account is not allowlisted yet, the page reports its user ID.
-4. Add that ID to `ADMIN_USER_IDS` in `apps/api/.env`, then restart the API and sign in again.
+- **Support** — view user summaries, suspend/reactivate accounts with a recorded reason, and read the audit log.
+- **Finance** — view aggregate subscription metrics and grant a complimentary month.
+- **Compliance** — view aggregate metrics and the read-only audit log.
+- **Super-admin** — manage the admin team and access all current admin functions.
 
-The console shows user/payment metrics, limited account lookup data and recent admin audit activity. It intentionally excludes customer envelope names and notes. Do not use the development OTP-code response or example secrets in production; production OTP delivery and admin access controls must be configured first.
+Admins request an OTP only after the super-admin has invited their email. In local development, the API returns a development code in the sign-in page; production requires working email delivery settings. Admin actions are recorded in the audit log. The console never exposes encrypted envelope names, notes, or balances.
 
 ## Ledger invariant
 

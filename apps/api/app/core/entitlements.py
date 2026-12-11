@@ -63,8 +63,8 @@ def get_entitlements(tier: str) -> Entitlements:
     return _PLANS.get(tier, _PLANS["free"])
 
 
-# Pricing (KES cents) — hypotheses to test, not final
+# Pricing (KES cents)
 PLAN_PRICES: dict[str, dict[str, int]] = {
-    "plus": {"monthly": 9_900, "yearly": 99_000},
+    "plus": {"monthly": 49_900, "yearly": 499_000},
     "family": {"monthly": 24_900, "yearly": 249_000},
 }

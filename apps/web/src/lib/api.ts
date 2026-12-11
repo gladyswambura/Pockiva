@@ -43,13 +43,15 @@ interface RequestOptions {
   body?: unknown
   idempotencyKey?: string
   offlineFallback?: boolean
+  headers?: Record<string, string>
 }
 
 export async function apiFetch<T>(
   path: string,
-  { method = 'GET', body, idempotencyKey, offlineFallback = false }: RequestOptions = {}
+  { method = 'GET', body, idempotencyKey, offlineFallback = false, headers: extraHeaders }: RequestOptions = {}
 ): Promise<T> {
   const headers: Record<string, string> = {
+    ...extraHeaders,
     'Content-Type': 'application/json',
   }
   const token = getToken()
@@ -98,5 +100,6 @@ export async function apiFetch<T>(
     const err = await res.json().catch(() => ({}))
     throw err
   }
+  if (res.status === 204) return undefined as T
   return res.json() as Promise<T>
 }

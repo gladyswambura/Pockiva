@@ -145,29 +145,37 @@ interface ConfirmProps {
   message: string
   confirmLabel?: string
   danger?: boolean
+  confirmDisabled?: boolean
+  children?: React.ReactNode
   onConfirm: () => void
   onCancel: () => void
 }
 
-export function ConfirmDialog({ open, title, message, confirmLabel = 'Confirm', danger, onConfirm, onCancel }: ConfirmProps) {
+export function ConfirmDialog({ open, title, message, confirmLabel = 'Confirm', danger, confirmDisabled = false, children, onConfirm, onCancel }: ConfirmProps) {
   const ref = useRef<HTMLDivElement>(null)
   const titleId = useId()
   const cancelRef = useRef<HTMLButtonElement>(null)
+  const onCancelRef = useRef(onCancel)
+
+  useEffect(() => {
+    onCancelRef.current = onCancel
+  }, [onCancel])
 
   useEffect(() => {
     if (!open) return
     const el = ref.current
     if (!el) return
 
-    // Focus the safe default (Cancel)
-    cancelRef.current?.focus()
+    // Inputs may be targeted for dialogs that require typed confirmation.
+    const initialFocus = el.querySelector<HTMLElement>('[data-dialog-autofocus]')
+    ;(initialFocus ?? cancelRef.current)?.focus()
 
     // Lock body scroll
     const prevOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
 
     const trap = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); onCancel(); return }
+      if (e.key === 'Escape') { e.preventDefault(); onCancelRef.current(); return }
       if (e.key !== 'Tab') return
       const focusable = el.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
       const first = focusable[0]
@@ -182,7 +190,7 @@ export function ConfirmDialog({ open, title, message, confirmLabel = 'Confirm', 
       document.removeEventListener('keydown', trap)
       document.body.style.overflow = prevOverflow
     }
-  }, [open, onCancel])
+  }, [open])
 
   if (!open) return null
   return (
@@ -196,13 +204,15 @@ export function ConfirmDialog({ open, title, message, confirmLabel = 'Confirm', 
       }}>
         <h3 id={titleId} style={{ color: 'var(--color-primary)', marginBottom: 12 }}>{title}</h3>
         <p style={{ fontSize: 15, lineHeight: 1.5, color: 'var(--color-text-muted)', marginBottom: 20 }}>{message}</p>
+      {children}
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
           <button ref={cancelRef} onClick={onCancel} style={{ padding: '10px 16px', borderRadius: 10, border: '1px solid var(--color-border)', background: 'var(--color-surface)', cursor: 'pointer', fontWeight: 600 }}>
             Cancel
           </button>
-          <button onClick={onConfirm} style={{
+        <button onClick={onConfirm} disabled={confirmDisabled} style={{
             padding: '10px 16px', borderRadius: 10, border: 'none', cursor: 'pointer', fontWeight: 600,
-            background: danger ? 'var(--color-danger)' : 'var(--color-primary)', color: '#fff',
+          background: danger ? 'var(--color-danger)' : 'var(--color-primary)', color: '#fff',
+          opacity: confirmDisabled ? 0.55 : 1,
           }}>
             {confirmLabel}
           </button>

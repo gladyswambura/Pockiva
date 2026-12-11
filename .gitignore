@@ -33,3 +33,7 @@ Thumbs.db
 # IDE
 .vscode/
 .idea/
+.neon
+
+# Local Markdown documents (existing tracked files remain tracked)
+*.md

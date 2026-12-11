@@ -57,5 +57,5 @@ def not_found(detail: str = "Not found") -> HTTPException:
 def plan_limit_reached(detail: str) -> HTTPException:
     return HTTPException(
         status_code=403,
-        detail=error_body("PLAN_LIMIT_REACHED", detail),
+        detail={"code": "PLAN_LIMIT_REACHED", "message": detail, "details": {}},
     )

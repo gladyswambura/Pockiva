@@ -20,10 +20,11 @@ interface GoalView extends GoalState {
   textPlain: string
 }
 
-export function GoalsPanel({ onNew }: { onNew?: () => void }) {
+export function GoalsPanel({ reloadKey = 0 }: { reloadKey?: number }) {
   const { dek, _hasHydrated } = useStore()
   const [goals, setGoals] = useState<GoalView[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
 
   const token = getToken()
 
@@ -34,13 +35,24 @@ export function GoalsPanel({ onNew }: { onNew?: () => void }) {
       textPlain: g.text_enc ? await safeDecrypt(g.text_enc, dek) : (g.section ?? 'Goal'),
     })))
     setGoals(decoded)
-    setLoading(false)
+  }
+
+  const loadGoals = async () => {
+    setLoading(true)
+    setLoadError('')
+    try {
+      await refresh()
+    } catch {
+      setLoadError('Could not load your goals. Check your connection and try again.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   useEffect(() => {
     if (!_hasHydrated || !token) return
-    refresh().catch(() => setLoading(false))
-  }, [token, _hasHydrated])
+    void loadGoals()
+  }, [token, _hasHydrated, dek, reloadKey])
 
   const toggleDone = async (goal: GoalView) => {
     try {
@@ -65,18 +77,15 @@ export function GoalsPanel({ onNew }: { onNew?: () => void }) {
         <div style={{ height: 120, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-text-muted)' }}>
           Loading goals…
         </div>
+      ) : loadError ? (
+        <div role="alert">
+          <p>{loadError}</p>
+          <button type="button" className="btn btn--ghost" onClick={() => void loadGoals()}>Try again</button>
+        </div>
       ) : goals.length === 0 ? (
         <EmptyState
           icon={<Target size={40} />}
-          message="Add the dreams you are saving for."
-          action={
-            <button
-              onClick={onNew}
-              style={{ padding: '10px 20px', background: 'var(--color-primary)', color: 'var(--color-on-primary)', border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}
-            >
-              Add your first goal
-            </button>
-          }
+          message="No personal goals yet. Add one to start tracking a milestone."
         />
       ) : (
         <>

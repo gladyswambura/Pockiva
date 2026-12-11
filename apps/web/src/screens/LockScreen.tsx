@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { getMeta } from '@/lib/db'
 import { useStore } from '@/store'
 import { clearTokens } from '@/lib/api'
 
 export function LockScreen() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { setDek, setLastActive, setLastVerifiedAt, clearAuth } = useStore()
   const [name, setName] = useState('')
   const [pin, setPin] = useState('')
@@ -41,7 +42,8 @@ export function LockScreen() {
       setDek(dek)
       setLastActive(Date.now())
       setLastVerifiedAt(Date.now())
-      navigate('/app/', { replace: true })
+      const returnTo = (location.state as { returnTo?: unknown } | null)?.returnTo
+      navigate(typeof returnTo === 'string' && (returnTo === '/app' || returnTo.startsWith('/app/')) ? returnTo : '/app/', { replace: true })
     } catch {
       setError('Incorrect PIN. Try again.')
       setPin('')
@@ -67,9 +69,18 @@ export function LockScreen() {
         </h1>
         <p className="lock-page__sub">Enter your PIN to unlock</p>
 
-        <div className="lock-page__dots" aria-label={`${pin.length} of 4 digits entered`}>
+        <div
+          className="lock-page__dots"
+          role="status"
+          aria-live="polite"
+          aria-label={busy ? 'Checking your PIN' : `${pin.length} of 4 digits entered`}
+        >
           {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className={`lock-page__dot${i < pin.length ? ' lock-page__dot--filled' : ''}`} />
+            <div
+              key={i}
+              className={`lock-page__dot${i < pin.length ? ' lock-page__dot--filled' : ''}${busy ? ' lock-page__dot--loading' : ''}`}
+              style={busy ? { animationDelay: `${i * 90}ms` } : undefined}
+            />
           ))}
         </div>
 
@@ -87,6 +98,9 @@ export function LockScreen() {
           <button className="lock-keypad__key lock-keypad__key--del" onClick={handleDelete} disabled={busy} aria-label="Delete">⌫</button>
         </div>
 
+        <button className="new-device__link" onClick={() => navigate('/unlock/recovery')}>
+          Forgot PIN? Recover access
+        </button>
         <button className="lock-page__signout" onClick={signOut}>Not you? Sign out</button>
       </div>
     </div>

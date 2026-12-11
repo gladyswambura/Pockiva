@@ -26,10 +26,13 @@ export function ConfirmIdentityScreen() {
       const res = await fetch('/api/v1/auth/otp/request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier }),
+        body: JSON.stringify({ identifier, intent: 'sign_in' }),
       })
-      const result = await res.json().catch(() => null) as { _dev_code?: string; detail?: string } | null
-      if (!res.ok) throw new Error(result?.detail ?? 'Could not send code.')
+      const result = await res.json().catch(() => null) as { _dev_code?: string; detail?: string | { message?: string } } | null
+      if (!res.ok) {
+        const detail = typeof result?.detail === 'string' ? result.detail : result?.detail?.message
+        throw new Error(detail ?? 'Could not send code.')
+      }
       navigate('/verify-return', { state: { identifier, devCode: result?._dev_code ?? '' } })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not send verification code.')

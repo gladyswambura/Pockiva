@@ -8,10 +8,11 @@ import { ConfirmDialog } from '@/components/Shared'
 import { showToast } from '@/components/Toast'
 import { apiFetch, newKey, getToken } from '@/lib/api'
 import { safeDecrypt, safeEncrypt } from '@/lib/crypto'
-import { formatMoney } from '@/lib/money'
+import { currencyFractionDigits, formatMoney, minorUnitsToInput, parseMinorUnits } from '@/lib/money'
 import { Plus } from 'lucide-react'
 import { colors, envelopeColors } from '@/lib/tokens'
 import { EnvelopeIdentityPicker, envelopeGroupDefaults, getEnvelopeIcon } from '@/components/EnvelopeIdentityPicker'
+import { StarterTemplateSheet } from '@/components/StarterTemplateSheet'
 
 const GROUP_LABELS: Record<string, string> = {
   essentials: 'Essentials & commitments', education: 'Education', debt: 'Debts',
@@ -20,6 +21,10 @@ const GROUP_LABELS: Record<string, string> = {
 }
 
 const GROUP_ORDER = ['essentials', 'debt', 'goals', 'emergency', 'education', 'family', 'giving', 'personal', 'other']
+
+function isSavingsGoalEnvelope(envelope: EnvelopeState): boolean {
+  return envelope.groupCode === 'goals' || envelope.groupCode === 'emergency' || envelope.goalCents > 0
+}
 
 const GROUP_COLORS: Record<string, string> = {
   essentials: envelopeColors[0], education: envelopeColors[2], debt: colors.danger,
@@ -33,14 +38,23 @@ type ViewMode = 'cards' | 'table'
 
 export function EnvelopesScreen() {
   const t = useT()
-  const { summary, envelopes, setEnvelopes, setSummary, dek, _hasHydrated } = useStore()
+  const { summary, envelopes, setEnvelopes, setSummary, dek, currency, _hasHydrated } = useStore()
   const [filter, setFilter] = useState<FilterKey>('all')
-  const [view, setView] = useState<ViewMode>('cards')
+  const [view, setView] = useState<ViewMode | null>(null)
+  const [largeScreen, setLargeScreen] = useState(() => window.matchMedia('(min-width: 1024px)').matches)
   const [sheet, setSheet] = useState<SheetMode>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [loading, setLoading] = useState(true)
   const [searchParams, setSearchParams] = useSearchParams()
+  const activeView = view ?? (largeScreen ? 'table' : 'cards')
+
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 1024px)')
+    const update = () => setLargeScreen(query.matches)
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [])
 
   // Quick action: ?action=new opens the create sheet, ?action=fundall opens fund-all
   useEffect(() => {
@@ -56,7 +70,7 @@ export function EnvelopesScreen() {
   const refreshEnvelopes = async () => {
     if (!_hasHydrated || !token) return
     try {
-      const raw = await apiFetch<{ id: string; name_enc: string; group_code: string; color: string; icon: string; sort_order: number; plan_cents: number; goal_cents: number; balance_cents: number; funded_cents: number; spent_cents: number; lock_until: string | null; kind: string; archived_at: string | null }[]>('/envelopes')
+      const raw = await apiFetch<{ id: string; name_enc: string; group_code: string; color: string; icon: string; sort_order: number; plan_cents: number; goal_cents: number; balance_cents: number; funded_cents: number; spent_cents: number; rollover_mode: 'carry' | 'savings_goal'; rollover_target_id: string | null; lock_until: string | null; kind: string; archived_at: string | null }[]>('/envelopes')
       const currentDek = useStore.getState().dek
       const decoded: EnvelopeState[] = await Promise.all(raw.map(async e => ({
         id: e.id,
@@ -71,6 +85,8 @@ export function EnvelopesScreen() {
         balanceCents: e.balance_cents,
         fundedCents: e.funded_cents,
         spentCents: e.spent_cents,
+        rolloverMode: e.rollover_mode,
+        rolloverTargetId: e.rollover_target_id,
         lockUntil: e.lock_until,
         kind: e.kind,
         archivedAt: e.archived_at,
@@ -123,21 +139,27 @@ export function EnvelopesScreen() {
     <div className="screen-page" data-testid="envelopes-screen">
       <div className="screen-heading">
         <h1>{t.envelopes.title}</h1>
-        <div className="header-actions">
-          {/* Management actions — only when envelopes exist */}
+        <div className="header-actions env-header-actions">
           {envelopes.length > 0 && (
-            <>
-              <button className="btn btn--ghost env-fundall-btn" onClick={() => open('fundall')} disabled={!canFundAll}>Fund all</button>
-              <button className="btn btn--ghost env-clear-btn" onClick={() => open('clearall')} style={{ color: 'var(--color-warning, #B45309)' }}>Clear all</button>
-              <button className="btn btn--ghost env-delete-btn" onClick={() => open('deleteall')} style={{ color: 'var(--color-danger)' }}>Delete all</button>
-            </>
+            <details className="env-manage">
+              <summary className="btn btn--ghost">Manage</summary>
+              <div className="env-manage__menu">
+                <button disabled={!canFundAll} onClick={event => {
+                  event.currentTarget.closest('details')?.removeAttribute('open'); open('fundall')
+                }}>Fund all</button>
+                <button onClick={event => {
+                  event.currentTarget.closest('details')?.removeAttribute('open'); open('clearall')
+                }}>Clear all balances</button>
+                <button className="env-manage__danger" onClick={event => {
+                  event.currentTarget.closest('details')?.removeAttribute('open'); open('deleteall')
+                }}>Delete all envelopes</button>
+              </div>
+            </details>
           )}
-          {/* Creation actions — always visible */}
-          <button className="btn btn--ghost env-template-btn" onClick={() => open('template')} style={{ color: 'var(--color-accent, #C6923A)' }}>Use Template</button>
+          <button className="btn btn--ghost env-template-btn" onClick={() => open('template')}>Use Starter template</button>
           <button className="btn btn--primary env-new-btn" onClick={() => open('create')}>
             <Plus size={18} /> New envelope
           </button>
-          {/* Mobile: gold FAB — always visible */}
           <button className="env-fab" onClick={() => open('create')} aria-label="New envelope">
             <Plus size={22} />
           </button>
@@ -160,10 +182,23 @@ export function EnvelopesScreen() {
           ))}
         </div>
         <div className="view-toggle" role="tablist" aria-label="View mode">
-          <button role="tab" aria-selected={view === 'cards'} className={`view-toggle__btn ${view === 'cards' ? 'view-toggle__btn--active' : ''}`} onClick={() => setView('cards')}>Cards</button>
-          <button role="tab" aria-selected={view === 'table'} className={`view-toggle__btn ${view === 'table' ? 'view-toggle__btn--active' : ''}`} onClick={() => setView('table')}>Table</button>
+          <button role="tab" aria-selected={activeView === 'cards'} className={`view-toggle__btn ${activeView === 'cards' ? 'view-toggle__btn--active' : ''}`} onClick={() => setView('cards')}>Cards</button>
+          <button role="tab" aria-selected={activeView === 'table'} className={`view-toggle__btn ${activeView === 'table' ? 'view-toggle__btn--active' : ''}`} onClick={() => setView('table')}>Table</button>
         </div>
       </div>
+
+      <section
+        aria-label="Ready to assign"
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, padding: 18, marginBottom: 20, borderRadius: 16, background: 'var(--surface-raised, #fff)', border: '1px solid var(--border-subtle, #e8e0d5)' }}
+      >
+        <div>
+          <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 4 }}>Ready to assign</div>
+          <strong style={{ fontSize: 24 }}>{formatMoney(summary?.walletCents ?? 0, currency)}</strong>
+          <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
+            Income stays unallocated until you choose envelopes. Use Manage to fund monthly plans or allocate it yourself.
+          </p>
+        </div>
+      </section>
 
       {loading ? (
         <div className="loading-block">Loading envelopes…</div>
@@ -172,8 +207,8 @@ export function EnvelopesScreen() {
           <div className="home-empty-icon" aria-hidden="true">✉</div>
           <p className="home-empty-sub">No envelopes created.</p>
         </div>
-      ) : view === 'table' ? (
-        <EnvelopeTable envelopes={filtered} onOpen={id => open('edit', id)} />
+      ) : activeView === 'table' ? (
+        <EnvelopeTable envelopes={filtered} currency={currency} onOpen={id => open('edit', id)} />
       ) : (
         groupCodes.map(g => (
           <section key={g} className="envelope-group">
@@ -204,12 +239,19 @@ export function EnvelopesScreen() {
       <SpendSheet open={sheet === 'spend'} envelope={active} onClose={close} onDone={refreshEnvelopes} />
       <ReleaseSheet open={sheet === 'release'} envelope={active} onClose={close} onDone={refreshEnvelopes} />
       <MoveMoneySheet open={sheet === 'move'} envelope={active} envelopes={envelopes} onClose={close} onDone={refreshEnvelopes} />
-      <EditSheet open={sheet === 'edit'} envelope={active} onClose={close} onDone={refreshEnvelopes} onDelete={() => setConfirmDelete(true)} />
+      <EditSheet
+        open={sheet === 'edit'}
+        envelope={active}
+        goalEnvelopes={envelopes.filter(e => e.id !== active?.id && isSavingsGoalEnvelope(e))}
+        onClose={close}
+        onDone={refreshEnvelopes}
+        onDelete={() => setConfirmDelete(true)}
+      />
       <CreateSheet open={sheet === 'create'} onClose={close} onDone={refreshEnvelopes} />
       <FundAllSheet open={sheet === 'fundall'} envelopes={envelopes} onClose={close} onDone={refreshEnvelopes} />
       <BulkActionSheet open={sheet === 'clearall'} mode="clear" envelopes={envelopes} onClose={close} onDone={refreshEnvelopes} />
       <BulkActionSheet open={sheet === 'deleteall'} mode="delete" envelopes={envelopes} onClose={close} onDone={refreshEnvelopes} />
-      <UseTemplateSheet open={sheet === 'template'} onClose={close} onDone={refreshEnvelopes} hasEnvelopes={envelopes.length > 0} />
+      <StarterTemplateSheet open={sheet === 'template'} onClose={close} onDone={refreshEnvelopes} />
 
       <ConfirmDialog
         open={confirmDelete}
@@ -226,13 +268,13 @@ export function EnvelopesScreen() {
 // ── Envelope card (wide) ─────────────────────────────────────
 
 function getTag(e: EnvelopeState): { variant: string; label: string; meta: string | null } {
-  if (e.kind === 'debt' || e.groupCode === 'debt') {
+  if (e.kind === 'debt') {
     const pct = e.planCents > 0 ? Math.round(((e.planCents - e.balanceCents) / e.planCents) * 100) : 0
     return { variant: 'debt', label: `Debt · ${pct}% repaid`, meta: `Still owed ${formatMoney(e.balanceCents)}` }
   }
   if (e.lockUntil && new Date(`${e.lockUntil}T23:59:59`) > new Date()) return { variant: 'locked', label: 'Locked', meta: null }
   if (e.planCents > 0 && e.spentCents >= e.planCents) return { variant: 'paid', label: 'Paid ✓', meta: null }
-  if (e.goalCents > 0 || e.kind === 'goal' || e.groupCode === 'goals') {
+  if (e.goalCents > 0) {
     const savedPct = e.goalCents > 0 ? Math.min(100, Math.round(e.balanceCents / e.goalCents * 100)) : 0
     return { variant: 'goal', label: `Goal · ${savedPct}%`, meta: `Goal ${formatMoney(e.goalCents)}` }
   }
@@ -288,36 +330,38 @@ function EnvelopeCard({ envelope: e, onOpen, onSpend, onAdd, onMove }: {
 
 // ── Table view (wide) ────────────────────────────────────────
 
-function EnvelopeTable({ envelopes, onOpen }: { envelopes: EnvelopeState[]; onOpen: (id: string) => void }) {
+function EnvelopeTable({ envelopes, currency, onOpen }: {
+  envelopes: EnvelopeState[]
+  currency: string
+  onOpen: (id: string) => void
+}) {
   return (
     <div className="envelope-table-wrap">
       <table className="envelope-table">
         <thead>
           <tr>
-            <th>Envelope</th>
-            <th className="ta-right">Plan</th>
-            <th className="ta-right">Funded</th>
-            <th className="ta-right">Spent</th>
-            <th className="ta-right">Remaining</th>
-            <th className="ta-right">Owed</th>
+            <th scope="col">Envelope</th>
+            <th scope="col" className="ta-right">Monthly plan</th>
+            <th scope="col" className="ta-right">Funded</th>
+            <th scope="col" className="ta-right">Spent</th>
+            <th scope="col" className="ta-right">Available</th>
+            <th scope="col">Status</th>
           </tr>
         </thead>
         <tbody>
           {envelopes.map(e => (
             <tr key={e.id} onClick={() => onOpen(e.id)} className="envelope-table__row">
               <td>
-                <span className="envelope-table__name">
-                  <span className="envelope-table__dot" style={{ background: e.color }} />
-                  {e.namePlain || '···'}
-                </span>
+                <button className="envelope-table__name" onClick={event => { event.stopPropagation(); onOpen(e.id) }}>
+                  <span className="envelope-table__dot" style={{ background: e.color }} aria-hidden="true" />
+                  <span>{e.namePlain || '···'}<small>{GROUP_LABELS[e.groupCode] ?? e.groupCode}</small></span>
+                </button>
               </td>
-              <td className="ta-right num">{formatMoney(e.planCents)}</td>
-              <td className="ta-right num">{formatMoney(e.fundedCents)}</td>
-              <td className="ta-right num">{formatMoney(e.spentCents)}</td>
-              <td className="ta-right num">{formatMoney(e.balanceCents)}</td>
-              <td className="ta-right num" style={{ color: e.kind === 'debt' ? 'var(--color-danger)' : 'var(--color-text-muted)' }}>
-                {e.kind === 'debt' ? formatMoney(e.balanceCents) : 'N/A'}
-              </td>
+              <td className="ta-right num">{formatMoney(e.planCents, currency)}</td>
+              <td className="ta-right num">{formatMoney(e.fundedCents, currency)}</td>
+              <td className="ta-right num">{formatMoney(e.spentCents, currency)}</td>
+              <td className="ta-right num envelope-table__available">{formatMoney(e.balanceCents, currency)}</td>
+              <td><span className={`tag tag--${getTag(e).variant}`}>{getTag(e).label}</span></td>
             </tr>
           ))}
         </tbody>
@@ -368,7 +412,6 @@ function FundAllSheet({ open, envelopes, onClose, onDone }: { open: boolean; env
     </BottomSheet>
   )
 }
-
 // ── Allocate sheet ────────────────────────────────────────────
 
 function AllocateSheet({ open, envelope, onClose, onDone }: { open: boolean; envelope: EnvelopeState | null; onClose: () => void; onDone: () => void }) {
@@ -447,36 +490,54 @@ function ReleaseSheet({ open, envelope, onClose, onDone }: { open: boolean; enve
 
 // ── Edit sheet ────────────────────────────────────────────────
 
-function EditSheet({ open, envelope, onClose, onDone, onDelete }: { open: boolean; envelope: EnvelopeState | null; onClose: () => void; onDone: () => void; onDelete: () => void }) {
-  const { dek } = useStore()
+function EditSheet({ open, envelope, goalEnvelopes, onClose, onDone, onDelete }: { open: boolean; envelope: EnvelopeState | null; goalEnvelopes: EnvelopeState[]; onClose: () => void; onDone: () => void; onDelete: () => void }) {
+  const { dek, currency } = useStore()
   const [name, setName] = useState('')
   const [plan, setPlan] = useState('')
   const [group, setGroup] = useState('essentials')
   const [color, setColor] = useState('')
   const [icon, setIcon] = useState('home')
+  const [rolloverMode, setRolloverMode] = useState<'carry' | 'savings_goal'>('carry')
+  const [rolloverTargetId, setRolloverTargetId] = useState('')
 
   useEffect(() => {
     if (envelope) {
       setName(envelope.namePlain)
-      setPlan(String(envelope.planCents / 100))
+      setPlan(minorUnitsToInput(envelope.planCents, currency))
       setGroup(envelope.groupCode || 'essentials')
       setColor(envelope.color)
       setIcon(envelope.icon)
+      setRolloverMode(envelope.rolloverMode ?? 'carry')
+      setRolloverTargetId(envelope.rolloverTargetId ?? '')
     }
-  }, [envelope])
+  }, [envelope, currency])
 
   if (!envelope) return null
+  const isGoalEnvelope = group === 'goals' || group === 'emergency' || envelope.goalCents > 0
 
   const handleSave = async () => {
     if (!dek) { showToast('Encryption key not loaded. Lock and unlock the app first.'); return }
-    const nameEnc = await safeEncrypt(name, dek)
-    await apiFetch(`/envelopes/${envelope.id}`, {
-      method: 'PATCH',
-      body: { name_enc: nameEnc, group_code: group, plan_cents: Math.round(parseFloat(plan || '0') * 100), color: group === 'debt' ? colors.danger : color, icon },
-    })
-    await onDone()
-    showToast('Envelope updated.')
-    onClose()
+    try {
+      const nameEnc = await safeEncrypt(name, dek)
+      await apiFetch(`/envelopes/${envelope.id}`, {
+        method: 'PATCH',
+        body: {
+          name_enc: nameEnc,
+          group_code: group,
+          plan_cents: parseMinorUnits(plan || '0', currency),
+          color: group === 'debt' ? colors.danger : color,
+          icon,
+          rollover_mode: isGoalEnvelope ? 'carry' : rolloverMode,
+          rollover_target_id: isGoalEnvelope || rolloverMode === 'carry' ? null : rolloverTargetId || null,
+        },
+      })
+      await onDone()
+      showToast('Envelope updated.')
+      onClose()
+    } catch (e: unknown) {
+      const err = e as { detail?: { message?: string } }
+      showToast(err?.detail?.message ?? 'Could not update envelope.')
+    }
   }
 
   return (
@@ -485,14 +546,37 @@ function EditSheet({ open, envelope, onClose, onDone, onDelete }: { open: boolea
         <Field label="Name">
           <input value={name} onChange={e => setName(e.target.value)} className="field__input" placeholder="Enter envelope name" autoFocus />
         </Field>
-        <Field label="Monthly plan (KES)">
-          <input value={plan} onChange={e => setPlan(e.target.value)} type="number" className="field__input" />
+        <Field label={`Monthly plan (${currency})`}>
+          <input value={plan} onChange={e => setPlan(e.target.value)} type="number" step={10 ** -currencyFractionDigits(currency)} className="field__input" />
         </Field>
         <Field label="Group">
-          <select value={group} onChange={e => { const next = e.target.value; const defaults = envelopeGroupDefaults(next); setGroup(next); setColor(defaults.color); setIcon(defaults.icon) }} className="field__input">
+          <select value={group} onChange={e => { const next = e.target.value; const defaults = envelopeGroupDefaults(next); setGroup(next); setColor(defaults.color); setIcon(defaults.icon); if (next === 'goals' || next === 'emergency') { setRolloverMode('carry'); setRolloverTargetId('') } }} className="field__input">
             {Object.entries(GROUP_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </Field>
+        {group !== 'goals' && group !== 'emergency' && envelope.goalCents <= 0 && (
+          <>
+            <Field label="Monthly rollover">
+              <select value={rolloverMode} onChange={e => setRolloverMode(e.target.value as 'carry' | 'savings_goal')} className="field__input">
+                <option value="carry">Keep the balance in this envelope</option>
+                <option value="savings_goal">Sweep the full balance into a savings goal</option>
+              </select>
+            </Field>
+            {rolloverMode === 'savings_goal' && (
+              <>
+                <Field label="Savings goal">
+                  <select value={rolloverTargetId} onChange={e => setRolloverTargetId(e.target.value)} className="field__input">
+                    <option value="">Choose a savings goal</option>
+                    {goalEnvelopes.map(goal => <option key={goal.id} value={goal.id}>{goal.namePlain || 'Savings goal'}</option>)}
+                  </select>
+                </Field>
+                <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                  On the 1st of each month, Pockiva moves the full remaining balance, including any carried amount, to this goal in its ledger. No external payment is made.
+                </p>
+              </>
+            )}
+          </>
+        )}
         <EnvelopeIdentityPicker color={color} icon={icon} onColorChange={setColor} onIconChange={setIcon} debtLocked={group === 'debt'} />
         <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
           <button onClick={handleSave} className="btn btn--primary" style={{ flex: 1 }}>Save</button>
@@ -506,7 +590,7 @@ function EditSheet({ open, envelope, onClose, onDone, onDelete }: { open: boolea
 // ── Create sheet ──────────────────────────────────────────────
 
 function CreateSheet({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
-  const { dek } = useStore()
+  const { dek, currency } = useStore()
   const [name, setName] = useState('')
   const [plan, setPlan] = useState('')
   const [group, setGroup] = useState('essentials')
@@ -521,7 +605,7 @@ function CreateSheet({ open, onClose, onDone }: { open: boolean; onClose: () => 
     try {
       await apiFetch('/envelopes', {
         method: 'POST',
-        body: { name_enc: nameEnc, group_code: group, plan_cents: Math.round(parseFloat(plan || '0') * 100), color: group === 'debt' ? colors.danger : color, icon },
+        body: { name_enc: nameEnc, group_code: group, plan_cents: parseMinorUnits(plan || '0', currency), color: group === 'debt' ? colors.danger : color, icon },
       })
       await onDone()
       showToast(`${name} created.`)
@@ -544,8 +628,8 @@ function CreateSheet({ open, onClose, onDone }: { open: boolean; onClose: () => 
             {Object.entries(GROUP_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </Field>
-        <Field label="Monthly plan (KES, optional)">
-          <input value={plan} onChange={e => setPlan(e.target.value)} type="number" placeholder="0" className="field__input" />
+        <Field label={`Monthly plan (${currency}, optional)`}>
+          <input value={plan} onChange={e => setPlan(e.target.value)} type="number" step={10 ** -currencyFractionDigits(currency)} placeholder="0" className="field__input" />
         </Field>
         <EnvelopeIdentityPicker color={color} icon={icon} onColorChange={setColor} onIconChange={setIcon} debtLocked={group === 'debt'} />
         {error && <p style={{ color: 'var(--color-danger)', fontSize: 13 }}>{error}</p>}
@@ -716,158 +800,6 @@ function MoveMoneySheet({ open, envelope, envelopes, onClose, onDone }: {
         label={`Available: ${formatMoney(envelope.balanceCents)}`}
         confirmLabel="Move"
       />
-    </BottomSheet>
-  )
-}
-
-// ── Use Template sheet ────────────────────────────────────────
-
-const STARTER_ENVELOPES: {
-  name: string
-  hint: string
-  planCents: number
-  group: string
-  color: string
-  icon: string
-}[] = [
-  { name: 'Rent',               hint: 'House rent, plot or service charge',                    planCents: 1400000, group: 'essentials', color: envelopeColors[0],  icon: 'home' },
-  { name: 'Food',               hint: 'Unga, vegetables, milk, market, eating out',             planCents:  900000, group: 'essentials', color: envelopeColors[3],  icon: 'groceries' },
-  { name: 'Transport',          hint: 'Matatu, boda, fuel, parking',                            planCents:  450000, group: 'essentials', color: envelopeColors[7],  icon: 'bus' },
-  { name: 'Utilities & data',   hint: 'KPLC tokens, water, gas, Wi-Fi, airtime',                planCents:  500000, group: 'essentials', color: envelopeColors[8],  icon: 'wi-fi' },
-  { name: 'Family support',     hint: 'Money to parents or relatives, school upkeep',           planCents:  400000, group: 'family',     color: envelopeColors[4],  icon: 'family' },
-  { name: 'Giving',             hint: 'Church, mosque, harambee, gifts',                        planCents:  300000, group: 'giving',     color: envelopeColors[11], icon: 'giving' },
-  { name: 'Health',             hint: 'SHA contribution, medicine, clinic visits',              planCents:  200000, group: 'essentials', color: envelopeColors[9],  icon: 'health' },
-  { name: 'Personal',           hint: 'Clothes, hair, toiletries, your own spending',           planCents:  250000, group: 'personal',   color: envelopeColors[1],  icon: 'clothing' },
-  { name: 'Emergency savings',  hint: "Money you don't touch — goes to protected savings",      planCents:  500000, group: 'emergency',  color: envelopeColors[6],  icon: 'emergency' },
-  { name: 'Everyday buffer',    hint: 'Small surprises, M-Pesa and bank charges',               planCents:  100000, group: 'other',      color: envelopeColors[10], icon: 'wallet' },
-]
-
-const SUGGESTION_CHIPS = [
-  'School fees', 'Loan repayment', 'Rent deposit', 'Insurance',
-  'Business stock', 'Childcare', 'Holiday & Christmas', 'Car or boda',
-]
-
-function UseTemplateSheet({ open, onClose, onDone, hasEnvelopes }: {
-  open: boolean
-  onClose: () => void
-  onDone: () => void
-  hasEnvelopes: boolean
-}) {
-  const { dek, setIsNewUser } = useStore()
-  const [step, setStep] = useState<'pick' | 'confirm'>('pick')
-  const [busy, setBusy] = useState(false)
-  const [replaceExisting, setReplaceExisting] = useState(false)
-
-  useEffect(() => { if (open) { setStep('pick'); setReplaceExisting(false) } }, [open])
-
-  const handleApply = async () => {
-    if (!dek) { showToast('Your encryption key is not loaded. Lock and unlock the app first.'); return }
-    setBusy(true)
-    try {
-      const envelopes = await Promise.all(
-        STARTER_ENVELOPES.map(async (e, i) => ({
-          name_enc: await safeEncrypt(e.name, dek),
-          group_code: e.group,
-          color: e.color,
-          icon: e.icon,
-          plan_cents: e.planCents,
-          sort_order: i,
-        }))
-      )
-      await apiFetch('/envelopes/apply-template', {
-        method: 'POST',
-        body: { envelopes, replace_existing: replaceExisting },
-      })
-      await onDone()
-      setIsNewUser(true)
-      showToast('Starter plan ready. Add your income and we will fill it.')
-      onClose()
-    } catch { showToast('Could not apply template.') }
-    finally { setBusy(false) }
-  }
-
-  return (
-    <BottomSheet open={open} onClose={onClose} title="Use Template">
-      {!dek ? (
-        <p style={{ fontSize: 14, color: 'var(--color-danger)', lineHeight: 1.6 }}>
-          Your encryption key is not loaded. Lock the app and enter your PIN to unlock it, then try again.
-        </p>
-      ) : step === 'pick' ? (
-        <>
-          {/* Starter card */}
-          <div style={{
-            border: '2px solid #C6923A', borderRadius: 12, padding: '14px 16px', marginBottom: 16,
-            background: 'color-mix(in srgb, #C6923A 6%, var(--color-surface))',
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-              <strong style={{ fontSize: 15 }}>Starter</strong>
-              <span style={{ fontSize: 12, color: '#C6923A', fontWeight: 600 }}>Recommended</span>
-            </div>
-            <p style={{ fontSize: 13, color: 'var(--color-text-muted)', margin: '0 0 10px' }}>
-              10 envelopes · planned KES 50,000
-            </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 14 }}>
-              {STARTER_ENVELOPES.map(e => (
-                <div key={e.name} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: 13 }}>
-                  <div>
-                    <span style={{ fontWeight: 600 }}>{e.name}</span>
-                    <span style={{ color: 'var(--color-text-muted)', marginLeft: 6, fontSize: 12 }}>{e.hint}</span>
-                  </div>
-                  <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', marginLeft: 8 }}>
-                    {formatMoney(e.planCents)}
-                  </span>
-                </div>
-              ))}
-            </div>
-            {hasEnvelopes && (
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, marginBottom: 12, cursor: 'pointer' }}>
-                <input type="checkbox" checked={replaceExisting} onChange={e => setReplaceExisting(e.target.checked)} />
-                Replace my existing envelopes
-              </label>
-            )}
-            <button className="btn btn--primary btn--block" onClick={() => setStep('confirm')}>
-              Continue with KES 50,000 Template
-            </button>
-          </div>
-
-          {/* Suggestion chips */}
-          <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-text-muted)', marginBottom: 8 }}>
-            Add what applies to you
-          </p>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            {SUGGESTION_CHIPS.map(chip => (
-              <span key={chip} style={{
-                padding: '5px 12px', borderRadius: 20, border: '1px solid var(--color-border)',
-                fontSize: 13, color: 'var(--color-text-muted)', background: 'var(--color-surface)',
-              }}>
-                {chip}
-              </span>
-            ))}
-          </div>
-          <p style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 8 }}>
-            These aren't in the Starter plan. Create them individually after setup.
-          </p>
-        </>
-      ) : (
-        <>
-          <p style={{ fontSize: 14, lineHeight: 1.6, marginBottom: 16 }}>
-            This will create 10 envelopes with a total plan of KES 50,000.
-            {replaceExisting && ' Your existing envelopes will be archived.'}
-            {' '}No money is moved — every envelope starts at KES 0.
-          </p>
-          <div style={{ display: 'flex', gap: 10 }}>
-            <button className="btn btn--ghost" style={{ flex: 1 }} onClick={() => setStep('pick')}>Back</button>
-            <button
-              className="btn btn--primary"
-              style={{ flex: 1 }}
-              onClick={handleApply}
-              disabled={busy}
-            >
-              {busy ? 'Creating…' : 'Apply Starter plan'}
-            </button>
-          </div>
-        </>
-      )}
     </BottomSheet>
   )
 }

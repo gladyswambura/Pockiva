@@ -1,29 +1,27 @@
 import { NavLink, useNavigate } from 'react-router-dom'
-import { Home, Layers, Wallet, MoreHorizontal, Plus, LogOut, PiggyBank, CreditCard, Target, BookOpen, ClipboardList, Settings, History, Star, ArrowDownLeft, ArrowUpRight, ArrowLeftRight, Mail, HandCoins, ArrowRight } from 'lucide-react'
+import { Home, Layers, MoreHorizontal, Plus, LogOut, PiggyBank, CreditCard, BookOpen, ClipboardList, Star, ArrowDownLeft, ArrowUpRight, ArrowLeftRight, Mail, HandCoins, ArrowRight } from 'lucide-react'
 import { useT } from '@/i18n/useT'
 import { BottomSheet } from './BottomSheet'
 import { clearTokens } from '@/lib/api'
 import { useStore } from '@/store'
 
-// All 10 nav items per spec (sidebar + icon rail)
+// Seven primary modules; secondary tools live under Plan & History or More.
 const NAV = [
   { to: '/app/',           icon: Home,           key: 'home' as const },
   { to: '/app/envelopes',  icon: Layers,         key: 'envelopes' as const },
   { to: '/app/savings',    icon: PiggyBank,      key: 'savings' as const },
   { to: '/app/loans',      icon: CreditCard,     key: 'loans' as const },
-  { to: '/app/goals',      icon: Target,         key: 'goals' as const },
   { to: '/app/routine',    icon: ClipboardList,  key: 'routine' as const },
   { to: '/app/journal',    icon: BookOpen,       key: 'journal' as const },
   { to: '/app/plan',       icon: Star,           key: 'plan' as const },
-  { to: '/app/history',    icon: History,        key: 'history' as const },
-  { to: '/app/settings',   icon: Settings,       key: 'settings' as const },
 ]
 
-// Mobile bottom bar (<768px): Home, Envelopes, +, Money, More
+// Mobile bottom bar (<768px): four daily modules, quick action, and More.
 const MOBILE_NAV = [
   { to: '/app/',           icon: Home,           key: 'home' as const },
   { to: '/app/envelopes',  icon: Layers,         key: 'envelopes' as const },
-  { to: '/app/money',      icon: Wallet,         key: 'money' as const },
+  { to: '/app/savings',    icon: PiggyBank,      key: 'savings' as const },
+  { to: '/app/journal',    icon: BookOpen,       key: 'journal' as const },
   { to: '/app/more',       icon: MoreHorizontal, key: 'more' as const },
 ]
 
@@ -32,7 +30,7 @@ export function BottomNav({ onPlus }: { onPlus: () => void }) {
 
   return (
     <>
-      {/* Desktop sidebar ≥1024px: all 10 items with labels */}
+      {/* Desktop sidebar ≥1024px: seven primary modules with labels */}
       <nav className="nav-desktop" aria-label="Main navigation">
         <div className="nav-brand">
           <img src="/logo-reversed.svg" alt="Pockiva" />
@@ -41,18 +39,24 @@ export function BottomNav({ onPlus }: { onPlus: () => void }) {
         <LogoutButton />
       </nav>
 
-      {/* Tablet icon rail 768to1023px: all 10 items icons only */}
+      {/* Tablet icon rail 768–1023px: seven primary modules */}
       <nav className="nav-tablet" aria-label="Main navigation">
         {NAV.map(n => <NavItem key={n.key} to={n.to} icon={n.icon} label={t.nav[n.key]} />)}
       </nav>
 
-      {/* Mobile bottom bar <768px: Home, Envelopes, +, Money, More */}
+      {/* Mobile bottom bar <768px: daily modules, quick action, and More */}
       <nav className="nav-mobile" aria-label="Main navigation">
         {MOBILE_NAV.slice(0, 2).map(n => <NavItem key={n.key} to={n.to} icon={n.icon} label={t.nav[n.key]} />)}
         <button onClick={onPlus} aria-label="Quick actions" className="nav-create-button">
           <Plus size={24} strokeWidth={2.5} />
         </button>
-        {MOBILE_NAV.slice(2).map(n => <NavItem key={n.key} to={n.to} icon={n.icon} label={t.nav[n.key]} />)}
+        {MOBILE_NAV.slice(2).map(n => (
+          <NavItem
+            key={n.key} to={n.to} icon={n.icon}
+            label={n.key === 'savings' ? t.nav.savingsShort : t.nav[n.key]}
+            ariaLabel={n.key === 'savings' ? t.nav.savings : undefined}
+          />
+        ))}
       </nav>
     </>
   )
@@ -74,10 +78,11 @@ function LogoutButton() {
   )
 }
 
-function NavItem({ to, icon: Icon, label }: { to: string; icon: typeof Home; label: string }) {
+function NavItem({ to, icon: Icon, label, ariaLabel }: { to: string; icon: typeof Home; label: string; ariaLabel?: string }) {
   return (
     <NavLink
       to={to}
+      aria-label={ariaLabel}
       end={to === '/app/'}
       className={({ isActive }) => `nav-item${isActive ? ' nav-item--active' : ''}`}
     >

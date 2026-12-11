@@ -1,25 +1,50 @@
-/**
- * All amounts are integer cents. KES 750.50 = 75050. Never floats.
- */
+import { useStore } from '@/store'
 
-export function formatMoney(cents: number, currency = 'KES'): string {
-  const amount = cents / 100
-  const hasCents = cents % 100 !== 0
-  return `${currency}\u00A0${new Intl.NumberFormat('en-KE', {
-    minimumFractionDigits: hasCents ? 2 : 0,
-    maximumFractionDigits: 2,
-  }).format(amount)}`
+/** Currency values are stored as integer ISO 4217 minor units. */
+export function currencyFractionDigits(currency: string): number {
+  const preferences = useStore.getState()
+  if (currency === preferences.currency) return preferences.currencyMinorUnitDigits
+  return new Intl.NumberFormat('en', { style: 'currency', currency })
+    .resolvedOptions().maximumFractionDigits ?? 2
 }
 
-/** Parse a user-typed string like "1,200.50" → 120050 cents */
+export function formatMoney(
+  minorUnits: number,
+  currency = useStore.getState().currency,
+  locale = useStore.getState().locale,
+): string {
+  const fractionDigits = currencyFractionDigits(currency)
+  const scale = 10 ** fractionDigits
+  const hasFraction = minorUnits % scale !== 0
+  return new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency,
+    currencyDisplay: 'code',
+    minimumFractionDigits: hasFraction ? fractionDigits : 0,
+    maximumFractionDigits: fractionDigits,
+  }).format(minorUnits / scale)
+}
+
+/** Parse a user-entered amount into the selected currency's minor units. */
+export function parseMinorUnits(raw: string, currency: string): number {
+  const amount = Number.parseFloat(raw.replace(/,/g, ''))
+  if (!Number.isFinite(amount) || amount < 0) return 0
+  return Math.round(amount * 10 ** currencyFractionDigits(currency))
+}
+
+/** Backwards-compatible KES parser for older callers. */
 export function parseCents(raw: string): number {
-  const n = parseFloat(raw.replace(/,/g, ''))
-  if (!isFinite(n) || n < 0) return 0
-  return Math.round(n * 100)
+  return parseMinorUnits(raw, 'KES')
 }
 
-/** Display a cents value as a plain number string for inputs */
+export function minorUnitsToInput(minorUnits: number, currency: string): string {
+  if (minorUnits === 0) return ''
+  const fractionDigits = currencyFractionDigits(currency)
+  const scale = 10 ** fractionDigits
+  return (minorUnits / scale).toFixed(minorUnits % scale === 0 ? 0 : fractionDigits)
+}
+
+/** Backwards-compatible KES input formatter for older callers. */
 export function centsToInput(cents: number): string {
-  if (cents === 0) return ''
-  return (cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)
+  return minorUnitsToInput(cents, 'KES')
 }

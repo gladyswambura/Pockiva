@@ -91,7 +91,7 @@ export function ResetPinScreen() {
         </h1>
         <p className="pin-page__sub">
           {phase === 'create'
-            ? 'Choose a new PIN to protect your envelope names and notes.'
+            ? 'Choose a new PIN to unlock your encrypted envelope names on this device.'
             : 'Enter the same PIN again to confirm.'}
         </p>
 
