@@ -9,6 +9,12 @@ from app.core.config import settings
 
 _is_sqlite = settings.database_url.startswith("sqlite")
 
+if _is_sqlite and settings.app_env.strip().lower() not in {"local", "development", "dev", "test"}:
+    raise RuntimeError(
+        "DATABASE_URL is not set to a PostgreSQL URL. Set DATABASE_URL "
+        "(postgresql+asyncpg://...) in this environment; SQLite is for local use only."
+    )
+
 if _is_sqlite:
     engine = create_async_engine(
         settings.database_url,

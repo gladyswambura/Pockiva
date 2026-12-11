@@ -10,6 +10,7 @@ import { formatMoney } from '@/lib/money'
 import { currencyCodes, currencyDisplayName, timeZoneNames } from '@/lib/currencies'
 import { BottomSheet } from '@/components/BottomSheet'
 import { deleteJournal } from '@/lib/journal'
+import { deletePlanner } from '@/lib/planner'
 
 interface ExportData {
   user: { base_currency: string; currency_minor_unit_digits: number }
@@ -156,6 +157,7 @@ export function SettingsScreen() {
         setAccountDeleted(true)
       }
       deleteJournal(userId)
+      deletePlanner(userId)
       sessionStorage.removeItem(`pockiva-starter-pending:${userId}`)
       await clearLocalData()
       clearTokens()

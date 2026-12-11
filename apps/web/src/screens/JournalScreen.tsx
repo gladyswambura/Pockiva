@@ -3,10 +3,12 @@ import { BookOpen, Save } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { useStore } from '@/store'
 import { ConfirmDialog } from '@/components/Shared'
+import { PLANNER_TABS, PlannerPanel, type PlannerTab } from '@/components/PlannerPanel'
 import { deleteLegacyJournal, hasLegacyJournal, loadJournal, recoverLegacyJournal, saveJournal, type JournalEntry } from '@/lib/journal'
 
 export function JournalScreen() {
   const t = useT()
+  const [tab, setTab] = useState<'notes' | PlannerTab>('notes')
   const { userId, dek } = useStore()
   const [entries, setEntries] = useState<JournalEntry[]>([])
   const [currentEntry, setCurrentEntry] = useState('')
@@ -134,7 +136,13 @@ export function JournalScreen() {
         </div>
       </header>
 
-      <section className="screen-content">
+      <div className="journal-tabs" role="tablist" aria-label="Journal sections">
+        {[{ id: 'notes', label: 'Notes' }, ...PLANNER_TABS].map(tb => (
+          <button key={tb.id} type="button" role="tab" aria-selected={tab === tb.id} onClick={() => setTab(tb.id as 'notes' | PlannerTab)}>{tb.label}</button>
+        ))}
+      </div>
+      {tab !== 'notes' && <section className="screen-content"><PlannerPanel key={tab} tab={tab} /></section>}
+      {tab === 'notes' && <section className="screen-content">
         <p>Journal entries are encrypted and saved only on this device. They are not synced or included in exports.</p>
         {legacyAvailable && (
           <div role="status">
@@ -185,7 +193,7 @@ export function JournalScreen() {
             </article>
           ))}
         </div>
-      </section>
+      </section>}
       <ConfirmDialog
         open={legacyAction !== null}
         title={legacyAction === 'recover' ? 'Recover older entries?' : 'Delete older journal data?'}
