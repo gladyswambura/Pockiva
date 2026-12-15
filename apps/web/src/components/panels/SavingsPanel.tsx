@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BottomSheet } from '@/components/BottomSheet'
 import { AmountKeypad } from '@/components/AmountKeypad'
 import { MoneyText } from '@/components/MoneyText'
@@ -104,7 +104,11 @@ function mapSummary(raw: SummaryResponse): SummaryState {
   }
 }
 
-export function SavingsPanel({ newGoalRequest = 0, onNewGoalHandled }: { newGoalRequest?: number; onNewGoalHandled?: () => void }) {
+export function SavingsPanel({ newGoalRequest = 0, onNewGoalHandled, overviewCards }: {
+  newGoalRequest?: number
+  onNewGoalHandled?: () => void
+  overviewCards?: ReactNode
+}) {
   const { _hasHydrated, dek, summary, setSummary } = useStore()
   const [showMoveIn, setShowMoveIn] = useState(false)
   const [showMoveOut, setShowMoveOut] = useState(false)
@@ -197,8 +201,8 @@ export function SavingsPanel({ newGoalRequest = 0, onNewGoalHandled }: { newGoal
   const hasBalance = savings !== null && savings.balance_cents > 0
 
   return (
-    <div className="screen-content savings-page">
-      <header className="savings-intro">
+    <div className={`screen-content savings-page${overviewCards ? ' savings-page--dashboard' : ''}`}>
+      {!overviewCards && <header className="savings-intro">
         <div>
           <span className="savings-eyebrow">POCKIVA SAVINGS</span>
           <h2>Build toward the things that matter.</h2>
@@ -212,14 +216,15 @@ export function SavingsPanel({ newGoalRequest = 0, onNewGoalHandled }: { newGoal
             <PiggyBank size={28} />
           </div>
         </div>
-      </header>
+      </header>}
 
+      <div className={overviewCards ? 'savings-overview-grid' : undefined}>
       <section className="savings-goals-section" aria-labelledby="savings-goals-heading">
         <div className="savings-goals-heading">
           <div>
-            <span className="savings-eyebrow">PERSONAL TARGETS</span>
-            <h2 id="savings-goals-heading">Your savings goals</h2>
-            <p>Progress is based on recorded contributions. No interest or projected returns are included.</p>
+            {!overviewCards && <span className="savings-eyebrow">PERSONAL TARGETS</span>}
+            <h2 id="savings-goals-heading">{overviewCards ? 'Personal Goals' : 'Your savings goals'}</h2>
+            {!overviewCards && <p>Progress is based on recorded contributions. No interest or projected returns are included.</p>}
           </div>
         </div>
 
@@ -291,6 +296,8 @@ export function SavingsPanel({ newGoalRequest = 0, onNewGoalHandled }: { newGoal
           </div>
         )}
       </section>
+      {overviewCards}
+      </div>
 
       <div className="savings-account-heading">
         <div>
