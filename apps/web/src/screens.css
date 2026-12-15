@@ -1317,12 +1317,7 @@
 .sg-summary-card__body em { font-style: normal; font-size: 12px; color: #14986b; font-weight: 600; }
 .sg-summary-card__icon { flex-shrink: 0; color: var(--color-text-muted); margin-top: 2px; }
 
-/* Sparkline */
-.sg-spark {
-  flex: 0 0 auto; width: 80px; height: 36px; align-self: center;
-  fill: none; stroke: #14986b; stroke-width: 2; stroke-linecap: round;
-}
-.sg-spark circle { fill: #14986b; stroke: none; }
+/* Sparkline */\n.sg-spark { flex: 0 0 auto; width: 80px; height: 40px; align-self: center; overflow: visible; }\n.sg-spark__line { fill: none; stroke: #14986b; stroke-width: 2; stroke-linecap: round; }\n.sg-spark__dot  { fill: #14986b; }
 
 /* ── Mobile hero card ── */
 .sg-mobile-hero { display: none; }
@@ -1516,4 +1511,40 @@
    ═══════════════════════════════════════════════════════════════ */
 @media (min-width: 768px) and (max-width: 1023px) {
   .sg-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ── Pill toggle (replaces lucide ToggleLeft/Right) ─────────────────────── */
+.sg-pill-toggle {
+  display: inline-flex;
+  align-items: center;
+  width: 44px; height: 24px;
+  border-radius: 999px;
+  background: #cdd0d8;
+  padding: 2px;
+  transition: background .2s;
+  flex-shrink: 0;
+}
+.sg-pill-toggle--on { background: #14986b; }
+.sg-pill-toggle__knob {
+  width: 20px; height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0,0,0,.2);
+  transition: transform .2s;
+  transform: translateX(0);
+}
+.sg-pill-toggle--on .sg-pill-toggle__knob { transform: translateX(20px); }
+
+/* ── Sparkline named classes ─────────────────────────────────────────────── */
+.sg-spark { flex: 0 0 auto; width: 80px; height: 40px; align-self: center; overflow: visible; }
+.sg-spark__line { fill: none; stroke: #14986b; stroke-width: 2; stroke-linecap: round; }
+.sg-spark__dot  { fill: #14986b; }
+
+/* ── Challenge check: outlined grey row ──────────────────────────────────── */
+.sg-check--outlined {
+  background: #fff !important;
+  border: 1.5px solid #d0d5dd !important;
+  color: #d0d5dd !important;
+  font-size: 8px !important;
+  opacity: 1 !important;
 }

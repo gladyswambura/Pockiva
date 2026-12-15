@@ -2,9 +2,8 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   Plus, LockKeyhole, HelpCircle, ChevronRight, Share2,
-  TrendingUp, Clock, Flame, Lock, ToggleLeft, ToggleRight,
+  TrendingUp, Clock, Flame, Lock,
 } from 'lucide-react'
-import { SavingsPanel } from '@/components/panels/SavingsPanel'
 import { apiFetch } from '@/lib/api'
 import { formatMoney } from '@/lib/money'
 import { mapSummary, type SummaryApi } from '@/lib/summary'
@@ -19,17 +18,24 @@ const TABS: { id: SavingsTab; label: string }[] = [
   { id: 'rules',      label: 'Auto-Rules' },
 ]
 
-// ── Sparkline ────────────────────────────────────────────────────────────────
+// ── Sparkline with gradient fill ─────────────────────────────────────────────
 function Sparkline() {
   return (
-    <svg className="sg-spark" viewBox="0 0 80 36" aria-hidden="true">
-      <path d="M2 31 C14 29 18 22 28 24 S44 18 52 14 66 12 78 4" />
-      <circle cx="78" cy="4" r="3" />
+    <svg className="sg-spark" viewBox="0 0 80 40" aria-hidden="true">
+      <defs>
+        <linearGradient id="sg-spark-grad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#14986b" stopOpacity="0.25" />
+          <stop offset="100%" stopColor="#14986b" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d="M2 35 C14 33 18 26 28 28 S44 22 52 18 66 16 78 8 L78 40 L2 40 Z" fill="url(#sg-spark-grad)" />
+      <path d="M2 35 C14 33 18 26 28 28 S44 22 52 18 66 16 78 8" className="sg-spark__line" />
+      <circle cx="78" cy="8" r="3" className="sg-spark__dot" />
     </svg>
   )
 }
 
-// ── Progress ring ────────────────────────────────────────────────────────────
+// ── Progress ring ─────────────────────────────────────────────────────────────
 function Ring({ pct, size = 52 }: { pct: number; size?: number }) {
   const r = (size - 8) / 2
   const circ = 2 * Math.PI * r
@@ -41,7 +47,6 @@ function Ring({ pct, size = 52 }: { pct: number; size?: number }) {
         cx={size / 2} cy={size / 2} r={r}
         className="sg-ring__arc"
         strokeDasharray={`${dash} ${circ}`}
-        strokeDashoffset={0}
         transform={`rotate(-90 ${size / 2} ${size / 2})`}
       />
       <text x={size / 2} y={size / 2 + 4} textAnchor="middle" className="sg-ring__label">
@@ -51,14 +56,16 @@ function Ring({ pct, size = 52 }: { pct: number; size?: number }) {
   )
 }
 
-// ── Toggle ───────────────────────────────────────────────────────────────────
+// ── Pill toggle ───────────────────────────────────────────────────────────────
 function Toggle({ on }: { on: boolean }) {
-  return on
-    ? <ToggleRight size={28} className="sg-toggle sg-toggle--on" />
-    : <ToggleLeft  size={28} className="sg-toggle sg-toggle--off" />
+  return (
+    <span className={`sg-pill-toggle${on ? ' sg-pill-toggle--on' : ''}`}>
+      <span className="sg-pill-toggle__knob" />
+    </span>
+  )
 }
 
-// ── Progress bar ─────────────────────────────────────────────────────────────
+// ── Progress bar ──────────────────────────────────────────────────────────────
 function Bar({ pct }: { pct: number }) {
   return (
     <div className="sg-bar">
@@ -67,17 +74,15 @@ function Bar({ pct }: { pct: number }) {
   )
 }
 
-// ── Personal Goals card ──────────────────────────────────────────────────────
+// ── Personal Goals card ───────────────────────────────────────────────────────
 function PersonalGoalsCard({ onNewGoal }: { onNewGoal: () => void }) {
   const goals = [
-    { name: 'Emergency Fund',  pct: 68, saved: 68000,  target: 100000, locked: false },
-    { name: 'Mombasa Trip',    pct: 45, saved: 22500,  target: 50000,  locked: true, lockLabel: 'Time-Locked (Dec 2026)' },
+    { name: 'Emergency Fund', pct: 68, saved: 68000,  target: 100000, locked: false, lockLabel: '' },
+    { name: 'Mombasa Trip',   pct: 45, saved: 22500,  target: 50000,  locked: true,  lockLabel: 'Time-Locked (Dec 2026)' },
   ]
   return (
     <article className="sg-card">
-      <div className="sg-card__head">
-        <h2 className="sg-card__title">Personal Goals</h2>
-      </div>
+      <h2 className="sg-card__title">Personal Goals</h2>
       <div className="sg-goal-list">
         {goals.map(g => (
           <button key={g.name} className="sg-goal-row" onClick={onNewGoal}>
@@ -102,32 +107,37 @@ function PersonalGoalsCard({ onNewGoal }: { onNewGoal: () => void }) {
   )
 }
 
-// ── Challenges card ──────────────────────────────────────────────────────────
+// ── Challenges card ───────────────────────────────────────────────────────────
 function ChallengesCard() {
-  const weeks = 21
-  const done  = 21
-  const pct   = 42
+  const cols = 21
+  const pct  = 42
   return (
     <article className="sg-card">
-      <div className="sg-card__head">
-        <h2 className="sg-card__title">Gamified Challenges</h2>
-        <p className="sg-card__sub">52-Week &amp; 100-Day Mia Kwa Mia Challenge</p>
-      </div>
+      <h2 className="sg-card__title">Gamified Challenges</h2>
+      <p className="sg-card__sub">52-Week &amp; 100-Day Mia Kwa Mia Challenge</p>
       <div className="sg-challenge-grid" aria-label="Challenge tracker">
         <div className="sg-challenge-nums">
-          {Array.from({ length: weeks }, (_, i) => <span key={i}>{i + 1}</span>)}
+          {Array.from({ length: cols }, (_, i) => <span key={i}>{i + 1}</span>)}
         </div>
-        <div className="sg-challenge-row sg-challenge-row--done">
-          {Array.from({ length: done }, (_, i) => <span key={i} className="sg-check sg-check--done">✓</span>)}
-          {Array.from({ length: weeks - done }, (_, i) => <span key={i} className="sg-check" />)}
+        {/* Row 1: all green with white checkmarks */}
+        <div className="sg-challenge-row">
+          {Array.from({ length: cols }, (_, i) => (
+            <span key={i} className="sg-check sg-check--done">✓</span>
+          ))}
         </div>
-        <div className="sg-challenge-row sg-challenge-row--grey">
-          {Array.from({ length: weeks }, (_, i) => <span key={i} className="sg-check sg-check--grey" />)}
+        {/* Row 2: outlined grey boxes with faint checkmarks */}
+        <div className="sg-challenge-row">
+          {Array.from({ length: cols }, (_, i) => (
+            <span key={i} className="sg-check sg-check--outlined">✓</span>
+          ))}
         </div>
       </div>
       <p className="sg-challenge-pct">{pct}% completed</p>
       <Bar pct={pct} />
-      <p className="sg-streak"><Flame size={14} className="sg-flame" /> Current Streak: <span className="sg-streak__val">14 Days 🔥</span></p>
+      <p className="sg-streak">
+        <Flame size={14} className="sg-flame" /> Current Streak:{' '}
+        <span className="sg-streak__val">14 Days 🔥</span>
+      </p>
       <div className="sg-card__actions">
         <button className="sg-outline-btn sg-outline-btn--grow"><Plus size={14} /> Deposit</button>
         <button className="sg-grey-btn" disabled><Lock size={13} /> 2-of-3 Admin Lock</button>
@@ -136,7 +146,7 @@ function ChallengesCard() {
   )
 }
 
-// ── Chama Vaults card ────────────────────────────────────────────────────────
+// ── Chama Vaults card ─────────────────────────────────────────────────────────
 function ChamaCard() {
   const members = [
     { initial: 'A', name: 'Amina',  color: '#9B59B6', pct: 12, streak: true },
@@ -146,9 +156,7 @@ function ChamaCard() {
   const [privacy, setPrivacy] = useState(false)
   return (
     <article className="sg-card">
-      <div className="sg-card__head">
-        <h2 className="sg-card__title">Group / Chama Vaults</h2>
-      </div>
+      <h2 className="sg-card__title">Group / Chama Vaults</h2>
       <strong className="sg-chama-name">Chama Trip Fund</strong>
       <p className="sg-chama-meta">KES 2,500 of KES 10,000 (25%) · KES 7,500 to go</p>
       <Bar pct={25} />
@@ -173,19 +181,18 @@ function ChamaCard() {
   )
 }
 
-// ── Auto-Rules card ──────────────────────────────────────────────────────────
+// ── Auto-Rules card ───────────────────────────────────────────────────────────
 function AutoRulesCard() {
   const [rules, setRules] = useState([
-    { label: 'Round-Up to Nearest KES 50',    on: true },
-    { label: 'Guilty-Pleasure Dining Trigger', on: true },
-    { label: 'Safe-Autosave Floor: KES 3,000', on: true },
+    { label: 'Round-Up to Nearest KES 50',     on: true },
+    { label: 'Guilty-Pleasure Dining Trigger',  on: true },
+    { label: 'Safe-Autosave Floor: KES 3,000',  on: true },
   ])
-  const toggle = (i: number) => setRules(r => r.map((x, j) => j === i ? { ...x, on: !x.on } : x))
+  const toggle = (i: number) =>
+    setRules(r => r.map((x, j) => j === i ? { ...x, on: !x.on } : x))
   return (
     <article className="sg-card">
-      <div className="sg-card__head">
-        <h2 className="sg-card__title">Auto-Save Rules</h2>
-      </div>
+      <h2 className="sg-card__title">Auto-Save Rules</h2>
       <div className="sg-rules-list">
         {rules.map((r, i) => (
           <div key={r.label} className="sg-rule-row">
@@ -200,12 +207,11 @@ function AutoRulesCard() {
   )
 }
 
-// ── Main screen ──────────────────────────────────────────────────────────────
+// ── Main screen ───────────────────────────────────────────────────────────────
 export function SavingsScreen() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { summary, setSummary } = useStore()
   const [summaryStatus, setSummaryStatus] = useState<'loading' | 'ready' | 'error'>('loading')
-  const [newGoalRequest, setNewGoalRequest] = useState(0)
 
   const requestedTab = searchParams.get('tab')
   const activeTab: SavingsTab =
@@ -220,14 +226,8 @@ export function SavingsScreen() {
     return () => { active = false }
   }, [setSummary])
 
-  useEffect(() => {
-    if (searchParams.get('action') !== 'new-goal') return
-    setNewGoalRequest(v => v + 1)
-    setSearchParams({}, { replace: true })
-  }, [searchParams, setSearchParams])
-
   const selectTab = (tab: SavingsTab) => setSearchParams(tab === 'personal' ? {} : { tab })
-  const createGoal = () => { selectTab('personal'); setNewGoalRequest(v => v + 1) }
+  const createGoal = () => selectTab('personal')
 
   const totalSaved = summaryStatus === 'loading' ? '…'
     : summaryStatus === 'error' || !summary ? 'KES —'
@@ -299,39 +299,20 @@ export function SavingsScreen() {
         ))}
       </div>
 
-      {/* ── Round-up banner (mobile) ── */}
+      {/* ── Round-up banner (mobile only) ── */}
       <button className="sg-roundup-banner">
         <TrendingUp size={14} /> Round-up: KES 50 enabled
         <ChevronRight size={14} className="sg-roundup-banner__chevron" />
       </button>
 
-      {/* ── Dashboard grid ── */}
+      {/* ── 2×2 grid: always 4 direct children ── */}
       <div className="sg-grid">
-        {/* Personal Goals — real data via SavingsPanel on personal tab, mock card otherwise */}
-        {activeTab === 'personal' ? (
-          <SavingsPanel
-            newGoalRequest={newGoalRequest}
-            onNewGoalHandled={() => setNewGoalRequest(0)}
-          />
-        ) : (
-          <PersonalGoalsCard onNewGoal={createGoal} />
-        )}
-
-        {activeTab === 'challenges' ? (
-          <ChallengesCard />
-        ) : activeTab === 'group' ? (
-          <ChamaCard />
-        ) : activeTab === 'rules' ? (
-          <AutoRulesCard />
-        ) : (
-          /* Personal tab: show all 3 other cards in the grid */
-          <>
-            <ChallengesCard />
-            <ChamaCard />
-            <AutoRulesCard />
-          </>
-        )}
+        <PersonalGoalsCard onNewGoal={createGoal} />
+        <ChallengesCard />
+        <ChamaCard />
+        <AutoRulesCard />
       </div>
+
     </div>
   )
 }
