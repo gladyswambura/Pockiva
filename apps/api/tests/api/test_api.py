@@ -1407,6 +1407,60 @@ async def test_summary_empty(client: AsyncClient) -> None:
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
+async def test_transaction_details_are_encrypted_and_legacy_plaintext_is_rejected(
+    client: AsyncClient, db_session: AsyncSession,
+) -> None:
+    token = await _register_and_login(client, f"encrypted-ledger-{_key()}@example.com")
+    auth = {"Authorization": f"Bearer {token}"}
+    user_id = (await client.get("/api/v1/auth/me", headers=auth)).json()["id"]
+    ciphertext = bytes(range(30)).hex()
+
+    deposit = await client.post(
+        "/api/v1/ledger/deposit",
+        headers={**auth, "Idempotency-Key": _key()},
+        json={"amount_cents": 10_000, "note_enc": ciphertext},
+    )
+    assert deposit.status_code == 200
+    deposit_entry = await db_session.scalar(select(LedgerEntry).where(
+        LedgerEntry.user_id == user_id, LedgerEntry.kind == "deposit",
+    ))
+    assert deposit_entry is not None
+    assert deposit_entry.note_enc == b"PKV1" + bytes.fromhex(ciphertext)
+
+    envelope = await client.post(
+        "/api/v1/envelopes",
+        headers=auth,
+        json={"name_enc": "ab" * 28},
+    )
+    assert envelope.status_code == 201
+    allocation = await client.post(
+        "/api/v1/ledger/allocate",
+        headers={**auth, "Idempotency-Key": _key()},
+        json={"envelope_id": envelope.json()["id"], "amount_cents": 5_000},
+    )
+    assert allocation.status_code == 200
+    spend = await client.post(
+        "/api/v1/ledger/spend",
+        headers={**auth, "Idempotency-Key": _key()},
+        json={"account_id": envelope.json()["id"], "amount_cents": 1_000, "note_enc": ciphertext},
+    )
+    assert spend.status_code == 200
+
+    ledger = await client.get("/api/v1/ledger", headers=auth)
+    encrypted_notes = [item["note_enc"] for item in ledger.json()["items"] if item["note_enc"]]
+    assert encrypted_notes == [(b"PKV1" + bytes.fromhex(ciphertext)).hex()] * 2
+
+    plain_note = await client.post(
+        "/api/v1/ledger/deposit",
+        headers={**auth, "Idempotency-Key": _key()},
+        json={"amount_cents": 1_000, "note": "Salary"},
+    )
+    assert plain_note.status_code == 422
+    assert plain_note.json()["detail"]["code"] == "ENCRYPTED_NOTE_REQUIRED"
+    assert (await client.get("/api/v1/summary", headers=auth)).json()["wallet_cents"] == 5_000
+
+
+@pytest.mark.asyncio
 async def test_deposit_allocate_spend(client: AsyncClient) -> None:
     token = await _register_and_login(client, "+254700000020")
     auth = {"Authorization": f"Bearer {token}"}

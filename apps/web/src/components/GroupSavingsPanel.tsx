@@ -62,7 +62,7 @@ export function GroupSavingsPanel() {
       <p className="group-note">
         <Users size={16} aria-hidden /> A private tracker for savings you do with friends, family or a chama.
         Members are only names you type: nobody is invited or notified, and Pockiva never holds the money.
-        It stays encrypted on this device.
+        It stays encrypted on this device. Member privacy controls and admin withdrawal approvals are not available.
       </p>
       {error && <p role="alert">{error}</p>}
       {!pages && !error && <p>Loading…</p>}

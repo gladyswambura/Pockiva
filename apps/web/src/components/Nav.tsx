@@ -44,13 +44,9 @@ export function BottomNav({ onPlus }: { onPlus: () => void }) {
         {NAV.map(n => <NavItem key={n.key} to={n.to} icon={n.icon} label={t.nav[n.key]} />)}
       </nav>
 
-      {/* Mobile bottom bar <768px: daily modules, quick action, and More */}
+      {/* Mobile bottom bar <768px */}
       <nav className="nav-mobile" aria-label="Main navigation">
-        {MOBILE_NAV.slice(0, 2).map(n => <NavItem key={n.key} to={n.to} icon={n.icon} label={t.nav[n.key]} />)}
-        <button onClick={onPlus} aria-label="Quick actions" className="nav-create-button">
-          <Plus size={24} strokeWidth={2.5} />
-        </button>
-        {MOBILE_NAV.slice(2).map(n => (
+        {MOBILE_NAV.map(n => (
           <NavItem
             key={n.key} to={n.to} icon={n.icon}
             label={n.key === 'savings' ? t.nav.savingsShort : t.nav[n.key]}
@@ -58,6 +54,9 @@ export function BottomNav({ onPlus }: { onPlus: () => void }) {
           />
         ))}
       </nav>
+      <button onClick={onPlus} aria-label="Quick actions" className="nav-create-button nav-floating-create">
+        <Plus size={24} strokeWidth={2.5} />
+      </button>
     </>
   )
 }
@@ -101,6 +100,7 @@ export function QuickActionSheet({ open, onClose }: { open: boolean; onClose: ()
     { label: 'Add income',    icon: ArrowDownLeft, color: '#16833B', bg: '#E2F1E6', to: '/app/?action=deposit' },
     { label: 'Spend',         icon: ArrowUpRight, color: '#D97706', bg: '#FBE8DC', to: '/app/?action=spend' },
     { label: 'Move money',    icon: ArrowLeftRight, color: '#2563EB', bg: '#EFF6FF', to: '/app/?action=move' },
+    { label: 'New savings goal', icon: PiggyBank, color: '#16833B', bg: '#E2F1E6', to: '/app/savings?action=new-goal' },
     { label: 'New envelope',  icon: Mail,          color: '#7C3AED', bg: '#F0E9FD', to: '/app/envelopes?action=new' },
     { label: 'Record a loan', icon: HandCoins,     color: '#DB2777', bg: '#FCE7F1', to: '/app/loans?action=new' },
   ]

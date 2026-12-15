@@ -9,10 +9,12 @@ import { showToast } from '@/components/Toast'
 import { apiFetch, newKey, getToken } from '@/lib/api'
 import { safeDecrypt, safeEncrypt } from '@/lib/crypto'
 import { currencyFractionDigits, formatMoney, minorUnitsToInput, parseMinorUnits } from '@/lib/money'
+import { encryptTransactionNote, type SpendingMood, type SpendingTrigger } from '@/lib/transactionNotes'
 import { Plus } from 'lucide-react'
 import { colors, envelopeColors } from '@/lib/tokens'
 import { EnvelopeIdentityPicker, envelopeGroupDefaults, getEnvelopeIcon } from '@/components/EnvelopeIdentityPicker'
 import { StarterTemplateSheet } from '@/components/StarterTemplateSheet'
+import { TransactionTagsPicker } from '@/components/TransactionTagsPicker'
 
 const GROUP_LABELS: Record<string, string> = {
   essentials: 'Essentials & commitments', education: 'Education', debt: 'Debts',
@@ -56,13 +58,18 @@ export function EnvelopesScreen() {
     return () => query.removeEventListener('change', update)
   }, [])
 
-  // Quick action: ?action=new opens the create sheet, ?action=fundall opens fund-all
   useEffect(() => {
     const a = searchParams.get('action')
     if (a === 'new') { open('create'); setSearchParams({}, { replace: true }) }
     if (a === 'fundall') { open('fundall'); setSearchParams({}, { replace: true }) }
     if (a === 'template') { open('template'); setSearchParams({}, { replace: true }) }
-  }, [searchParams, setSearchParams])
+    if ((a === 'spend' || a === 'add' || a === 'move') && !loading) {
+      const id = searchParams.get('envelope')
+      if (id && envelopes.some(envelope => envelope.id === id)) open(a, id)
+      else showToast('Could not find that envelope. Please try again.')
+      setSearchParams({}, { replace: true })
+    }
+  }, [searchParams, setSearchParams, loading, envelopes])
 
   const active = envelopes.find(e => e.id === activeId) ?? null
   const token = getToken()
@@ -191,10 +198,7 @@ export function EnvelopesScreen() {
         </div>
       </div>
 
-      <section
-        aria-label="Ready to assign"
-        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, padding: 18, marginBottom: 20, borderRadius: 16, background: 'var(--surface-raised, #fff)', border: '1px solid var(--border-subtle, #e8e0d5)' }}
-      >
+      <section aria-label="Ready to assign" className="env-ready-card">
         <div>
           <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 4 }}>Ready to assign</div>
           <strong style={{ fontSize: 24 }}>{formatMoney(summary?.walletCents ?? 0, currency)}</strong>
@@ -202,6 +206,33 @@ export function EnvelopesScreen() {
             Income stays unallocated until you choose envelopes. Use Manage to fund monthly plans or allocate it yourself.
           </p>
         </div>
+        {!loading && (summary?.walletCents ?? 0) > 0 && (
+          <div className="env-ready-card__next">
+            <strong>Next step after adding income</strong>
+            <p>
+              {envelopes.length === 0
+                ? 'Create envelopes or choose a Starter template, then assign your income.'
+                : canFundAll
+                  ? 'Fund your planned envelopes now, or assign money to them one at a time.'
+                  : 'Choose an envelope below and use Add to assign some of this income.'}
+            </p>
+            <div className="env-ready-card__actions">
+              {canFundAll && (
+                <button type="button" className="btn btn--primary" onClick={() => open('fundall')}>
+                  Fund planned envelopes
+                </button>
+              )}
+              {envelopes.length === 0 && (
+                <button type="button" className="btn btn--primary" onClick={() => open('create')}>
+                  New envelope
+                </button>
+              )}
+              <button type="button" className="btn btn--ghost" onClick={() => open('template')}>
+                Use Starter template
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       {loading ? (
@@ -212,7 +243,8 @@ export function EnvelopesScreen() {
           <p className="home-empty-sub">No envelopes created.</p>
         </div>
       ) : activeView === 'table' ? (
-        <EnvelopeTable envelopes={filtered} currency={currency} onOpen={id => open('edit', id)} />
+        <EnvelopeTable envelopes={filtered} currency={currency} onOpen={id => open('edit', id)}
+          onAction={(action, id) => open(action, id)} />
       ) : (
         groupCodes.map(g => (
           <section key={g} className="envelope-group">
@@ -301,7 +333,7 @@ function EnvelopeCard({ envelope: e, onOpen, onSpend, onAdd, onMove }: {
 
   return (
     <div className="env-card" role="button" tabIndex={0} onClick={onOpen}
-      onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onOpen() } }}>
+      onKeyDown={ev => { if (ev.target === ev.currentTarget && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); onOpen() } }}>
       <div className="env-card__strip" style={{ background: e.color }} />
       <div className="env-card__content">
         <div className="env-card__body">
@@ -334,10 +366,11 @@ function EnvelopeCard({ envelope: e, onOpen, onSpend, onAdd, onMove }: {
 
 // ── Table view (wide) ────────────────────────────────────────
 
-function EnvelopeTable({ envelopes, currency, onOpen }: {
+function EnvelopeTable({ envelopes, currency, onOpen, onAction }: {
   envelopes: EnvelopeState[]
   currency: string
   onOpen: (id: string) => void
+  onAction: (action: 'spend' | 'add' | 'move', id: string) => void
 }) {
   return (
     <div className="envelope-table-wrap">
@@ -350,6 +383,7 @@ function EnvelopeTable({ envelopes, currency, onOpen }: {
             <th scope="col" className="ta-right">Spent</th>
             <th scope="col" className="ta-right">Available</th>
             <th scope="col">Status</th>
+            <th scope="col">Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -366,6 +400,16 @@ function EnvelopeTable({ envelopes, currency, onOpen }: {
               <td className="ta-right num">{formatMoney(e.spentCents, currency)}</td>
               <td className="ta-right num envelope-table__available">{formatMoney(e.balanceCents, currency)}</td>
               <td><span className={`tag tag--${getTag(e).variant}`}>{getTag(e).label}</span></td>
+              <td>
+                <div className="envelope-table__actions" onClick={event => event.stopPropagation()}>
+                  {(['spend', 'add', 'move'] as const).map(action => (
+                    <button key={action} className="btn btn--ghost" onClick={() => onAction(action, e.id)}
+                      aria-label={`${action === 'add' ? 'Add to' : action === 'move' ? 'Move from' : 'Spend from'} ${e.namePlain || 'envelope'}`}>
+                      {action === 'spend' ? 'Spend' : action === 'add' ? 'Add' : 'Move'}
+                    </button>
+                  ))}
+                </div>
+              </td>
             </tr>
           ))}
         </tbody>
@@ -444,19 +488,29 @@ function AllocateSheet({ open, envelope, onClose, onDone }: { open: boolean; env
 // ── Spend sheet ───────────────────────────────────────────────
 
 function SpendSheet({ open, envelope, onClose, onDone }: { open: boolean; envelope: EnvelopeState | null; onClose: () => void; onDone: () => void }) {
-  const { setSummary, summary } = useStore()
+  const { setSummary, summary, dek } = useStore()
   const [note, setNote] = useState('')
+  const [mood, setMood] = useState<SpendingMood | ''>('')
+  const [trigger, setTrigger] = useState<SpendingTrigger | ''>('')
+  useEffect(() => {
+    if (open) {
+      setNote('')
+      setMood('')
+      setTrigger('')
+    }
+  }, [open])
   if (!envelope) return null
   const handleConfirm = async (cents: number) => {
     try {
-      await apiFetch('/ledger/spend', { method: 'POST', body: { account_id: envelope.id, amount_cents: cents, note }, idempotencyKey: newKey(), offlineFallback: true })
+      const noteEnc = await encryptTransactionNote({ note, mood: mood || undefined, trigger: trigger || undefined }, dek)
+      await apiFetch('/ledger/spend', { method: 'POST', body: { account_id: envelope.id, amount_cents: cents, note_enc: noteEnc }, idempotencyKey: newKey(), offlineFallback: true })
       await onDone()
       const s = await apiFetch<typeof summary>('/summary'); setSummary(s!)
       showToast(`Spent ${formatMoney(cents)} from ${envelope.namePlain}. ${formatMoney(Math.max(0, envelope.balanceCents - cents))} left.`)
       onClose()
     } catch (e: unknown) {
-      const err = e as { error?: { message?: string } }
-      showToast(err?.error?.message ?? 'Could not log spend.')
+      const err = e as { detail?: { message?: string }; error?: { message?: string } }
+      showToast(e instanceof Error ? e.message : err?.detail?.message ?? err?.error?.message ?? 'Could not log spend.')
     }
   }
   return (
@@ -466,6 +520,7 @@ function SpendSheet({ open, envelope, onClose, onDone }: { open: boolean; envelo
         <label className="field__label">What was it for? (note)</label>
         <input value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. Naivas, matatu fare" className="field__input" style={{ marginTop: 6 }} />
       </div>
+      <TransactionTagsPicker mood={mood} trigger={trigger} onMoodChange={setMood} onTriggerChange={setTrigger} />
       <AmountKeypad onConfirm={handleConfirm} maxCents={envelope.balanceCents} />
     </BottomSheet>
   )

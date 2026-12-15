@@ -8,11 +8,14 @@ import { apiFetch, newKey, getToken } from '@/lib/api'
 import { formatMoney } from '@/lib/money'
 import { getMeta, setMeta } from '@/lib/db'
 import { safeDecrypt } from '@/lib/crypto'
+import { encryptTransactionNote, type SpendingMood, type SpendingTrigger } from '@/lib/transactionNotes'
+import { KIND_ICONS, KIND_LABELS, type LedgerEntry } from '@/lib/ledger'
+import { TransactionTagsPicker } from '@/components/TransactionTagsPicker'
 import { mapSummary, type SummaryApi } from '@/lib/summary'
 import { getEnvelopeIcon } from '@/components/EnvelopeIdentityPicker'
 import {
   Bell, Plus, Lock, ChevronRight, Play, Shield,
-  CheckCircle2, AlertCircle, GraduationCap, X,
+  CheckCircle2, AlertCircle, GraduationCap, X, ArrowDownLeft, ArrowUpRight, Repeat,
 } from 'lucide-react'
 
 const HOME_GROUP_ORDER = ['essentials', 'debt', 'goals', 'emergency', 'education', 'family', 'giving', 'personal', 'other']
@@ -77,7 +80,10 @@ export function HomeScreen() {
   const navigate = useNavigate()
   const { summary, setSummary, envelopes, setEnvelopes, loans, setLoans, dek, accessToken, userId, _hasHydrated, isNewUser, setIsNewUser } = useStore()
   const [loading, setLoading] = useState(!summary)
-  const [loansLoaded, setLoansLoaded] = useState(false)
+  const [loansLoaded, setLoansLoaded] = useState<boolean | null>(null)
+  const [envelopesLoaded, setEnvelopesLoaded] = useState<boolean | null>(null)
+  const [activity, setActivity] = useState<LedgerEntry[]>([])
+  const [activityStatus, setActivityStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [userName, setUserName] = useState('')
   const [searchParams, setSearchParams] = useSearchParams()
   const [guideSkipped, setGuideSkipped] = useState<boolean | null>(null)
@@ -100,7 +106,8 @@ export function HomeScreen() {
         lockUntil: e.lock_until, kind: e.kind, archivedAt: e.archived_at,
       })))
       setEnvelopes(decoded)
-    } catch { /* offline */ }
+      setEnvelopesLoaded(true)
+    } catch { setEnvelopesLoaded(false) }
   }
 
   const fetchLoans = async () => {
@@ -137,10 +144,21 @@ export function HomeScreen() {
     }
   }
 
+  const fetchActivity = async () => {
+    try {
+      const data = await apiFetch<{ items: LedgerEntry[] }>('/ledger?limit=3')
+      setActivity(data.items)
+      setActivityStatus('ready')
+    } catch {
+      setActivityStatus('error')
+    }
+  }
+
   const refreshMoney = async (): Promise<boolean> => {
     let refreshed = false
     try { const raw = await apiFetch<SummaryApi>('/summary'); setSummary(mapSummary(raw)); refreshed = true } catch { /* report after the deposit */ }
     await fetchEnvelopes()
+    await fetchActivity()
     return refreshed
   }
 
@@ -177,6 +195,7 @@ export function HomeScreen() {
       .catch(() => setLoading(false))
     fetchEnvelopes()
     fetchLoans()
+    fetchActivity()
   }, [token, _hasHydrated, dek])
 
   useEffect(() => {
@@ -188,11 +207,14 @@ export function HomeScreen() {
   }, [])
 
   const closeAction = () => setSearchParams({})
+  const openEnvelopeAction = (id: string, action: 'spend' | 'add' | 'move') => {
+    navigate(`/app/envelopes?${new URLSearchParams({ action, envelope: id })}`)
+  }
   const pockivaBalance = summary?.bankBalanceCents ?? 0
   const unallocated = summary?.walletCents ?? 0
   const homeState = detectState(envelopes, pockivaBalance)
   const savingsGoals = envelopes.filter(e => e.goalCents > 0).slice(0, 3)
-  const visibleEnvelopes = envelopes.slice(0, 6)
+  const visibleEnvelopes = envelopes.slice(0, 4)
   const homeGroupCodes = [...new Set(visibleEnvelopes.map(e => e.groupCode || 'other'))]
     .sort((a, b) => (HOME_GROUP_ORDER.indexOf(a) + 1 || 99) - (HOME_GROUP_ORDER.indexOf(b) + 1 || 99))
 
@@ -300,29 +322,16 @@ export function HomeScreen() {
             {[
               { label: 'Unallocated', value: unallocated },
               { label: 'Savings',     value: savings },
+              { label: 'Loans', value: summary?.totalOwedCents ?? null },
               { label: 'Net position', value: netPosition },
             ].map(t => (
               <div key={t.label} className="mob-balance-tile">
                 <span className="mob-balance-tile__label">{t.label}</span>
-                <b className="mob-balance-tile__value">{loading ? '—' : formatMoney(t.value)}</b>
+                <b className="mob-balance-tile__value">{loading || t.value === null ? '—' : formatMoney(t.value)}</b>
               </div>
             ))}
           </div>
         </div>
-
-        <SafeToSpendCard
-          safeToSpendCents={summary?.safeToSpendCents ?? null}
-          walletCents={summary?.walletCents ?? 0}
-          billsCents={summary?.upcomingBillsCents ?? 0}
-          coveredCents={summary?.billEnvelopeCoveredCents ?? 0}
-          billCount={summary?.upcomingBillsCount ?? 0}
-          currency={summary?.currency ?? 'KES'}
-        />
-
-        <CashFlowCard
-          incomeCents={summary?.monthlyIncomeCents ?? 0}
-          expensesCents={summary?.monthlyExpensesCents ?? 0}
-        />
 
         {/* Cheer banner — rotating saying */}
         {pockivaBalance > 0 && (
@@ -332,7 +341,7 @@ export function HomeScreen() {
         )}
 
         {/* Add income / Add to wallet button */}
-        <div style={{ display: 'flex', gap: 8, padding: '0 16px' }}>
+        <div style={{ display: 'flex', gap: 8, padding: '0 18px', marginBottom: 14 }}>
           <button
             className="btn btn--primary"
             style={{ flex: 1, fontSize: 14 }}
@@ -342,37 +351,44 @@ export function HomeScreen() {
           </button>
         </div>
 
-        {/* Needs attention — hide during onboarding guide */}
-        {attentionItems.length > 0 && !showMobileGuide && (
-          <section className="mob-attention">
+          <section className="mob-attention" aria-label="Needs attention">
             <div className="mob-attention__header">
               <h2 className="mob-attention__title">Needs attention</h2>
               <button className="mob-attention__see-all" onClick={() => navigate('/app/envelopes')}>See all</button>
             </div>
             {attentionItems.map(item => (
-              <div key={item.id} className="mob-attention__card" onClick={() => navigate(item.icon === 'loan' ? '/app/loans' : '/app/envelopes')}>
-                <span className={`mob-attention__icon mob-attention__icon--${item.icon}`}>
-                  {item.icon === 'loan' || item.icon === 'low' ? <AlertCircle size={18} /> :
-                   item.icon === 'unfunded' ? <AlertCircle size={18} /> :
-                   <GraduationCap size={18} />}
-                </span>
-                <div className="mob-attention__body">
-                  <strong>{item.title}</strong>
-                  <span>{item.sub}</span>
-                </div>
-                <span className="mob-attention__amount">{formatMoney(item.amount)}</span>
+              <div key={`${item.icon}:${item.id}`} className="mob-attention__card">
+                <button className="mob-attention__open" onClick={() => navigate(item.icon === 'loan' ? '/app/loans' : '/app/envelopes')}>
+                  <span className={`mob-attention__icon mob-attention__icon--${item.icon}`}>
+                    {item.icon === 'loan' || item.icon === 'low' || item.icon === 'unfunded' ? <AlertCircle size={18} /> :
+                     <GraduationCap size={18} />}
+                  </span>
+                  <span className="mob-attention__body">
+                    <strong>{item.title}</strong>
+                    <span>{item.sub}</span>
+                  </span>
+                  <span className="mob-attention__amount">{formatMoney(item.amount)}</span>
+                </button>
                 <button
                   type="button"
                   aria-label={`Dismiss ${item.title} reminder`}
-                  onClick={event => { event.stopPropagation(); dismissAttentionItem(item.icon, item.id) }}
+                  onClick={() => dismissAttentionItem(item.icon, item.id)}
                   style={{ border: 0, background: 'transparent', color: 'var(--color-text-muted)', padding: 4, cursor: 'pointer' }}
                 >
                   <X size={16} />
                 </button>
               </div>
             ))}
+            {(attentionItems.length === 0 || envelopesLoaded === false || loansLoaded === false) && (
+              <p className="mob-attention__empty">
+                {envelopesLoaded === false || loansLoaded === false
+                  ? 'Could not load all reminders. Check your connection.'
+                  : envelopesLoaded === null || loansLoaded === null
+                    ? 'Checking your reminders…'
+                    : 'Nothing needs your attention right now.'}
+              </p>
+            )}
           </section>
-        )}
 
         {/* Guide: only for users with NO envelopes yet */}
         {showMobileGuide && (
@@ -424,35 +440,82 @@ export function HomeScreen() {
 
         {/* Envelopes section heading */}
         <div className="mob-section-header">
-          <span className="mob-section-header__title">My envelopes</span>
-          {envelopes.length > 0 && (
-            <button className="mob-section-header__link" onClick={() => navigate('/app/envelopes')}>
-              Open
-            </button>
-          )}
+          <span className="mob-section-header__title">Your envelopes</span>
         </div>
 
         {/* Empty state — always show when no envelopes */}
         {envelopes.length === 0 && (
           <div className="mob-empty-card">
             <div className="mob-empty-card__icon-tile">✉</div>
-            <p className="mob-empty-card__sub">No envelopes created.</p>
+            <p className="mob-empty-card__sub">
+              {envelopesLoaded === null ? 'Loading envelopes…' : envelopesLoaded ? 'No envelopes created.' : 'Could not load envelopes. Check your connection.'}
+            </p>
           </div>
         )}
 
         {/* S23: plan-chosen envelope rows */}
         {envelopes.length > 0 && homeState === 'plan-chosen' && (
           <div className="mob-env-list">
-            {envelopes.map(e => <WaitingEnvRow key={e.id} envelope={e} onClick={() => navigate('/app/envelopes')} />)}
+            {visibleEnvelopes.map(e => <WaitingEnvRow key={e.id} envelope={e} onClick={() => navigate('/app/envelopes')} />)}
           </div>
         )}
 
         {/* S06v2: active envelope horizontal scroll cards */}
         {envelopes.length > 0 && homeState === 'active' && (
           <div className="mob-env-scroll">
-            {envelopes.slice(0, 8).map(e => <MobEnvCard key={e.id} envelope={e} onClick={() => navigate('/app/envelopes')} />)}
+            {visibleEnvelopes.map(e => <MobEnvCard key={e.id} envelope={e} onClick={() => navigate('/app/envelopes')} />)}
           </div>
         )}
+        {envelopes.length > 0 && (
+          <div className="mob-section-header">
+            <span>{envelopes.length} {envelopes.length === 1 ? 'envelope' : 'envelopes'}</span>
+            <button className="mob-section-header__link" onClick={() => navigate('/app/envelopes')}>See all</button>
+          </div>
+        )}
+
+        <section className="mob-activity" aria-label="Recent activity">
+          <div className="mob-activity__header">
+            <h2 className="mob-activity__title">Recent activity</h2>
+            <button className="mob-section-header__link" onClick={() => navigate('/app/history')}>See all</button>
+          </div>
+          {activityStatus === 'loading' ? (
+            <p className="mob-activity__empty">Loading recent activity…</p>
+          ) : activityStatus === 'error' ? (
+            <p className="mob-activity__empty">Could not load recent activity. Check your connection and reopen Home.</p>
+          ) : activity.length === 0 ? (
+            <p className="mob-activity__empty">Your recent transactions will appear here.</p>
+          ) : activity.map(item => {
+            const direction = KIND_ICONS[item.kind] ?? 'transfer'
+            const label = KIND_LABELS[item.kind] ?? item.kind
+            return (
+              <div className="mob-activity__card" key={item.id}>
+                <span className={`mob-activity__icon mob-activity__icon--${direction}`}>
+                  {direction === 'in' ? <ArrowDownLeft size={18} /> : direction === 'out' ? <ArrowUpRight size={18} /> : <Repeat size={18} />}
+                </span>
+                <div className="mob-activity__body">
+                  <strong>{label}</strong>
+                  <span>{new Date(item.created_at).toLocaleDateString('en-KE', { day: 'numeric', month: 'short' })}</span>
+                </div>
+                <strong className="mob-activity__amount">
+                  {direction === 'in' ? '+' : direction === 'out' ? '−' : ''}{formatMoney(item.amount_cents)}
+                </strong>
+              </div>
+            )
+          })}
+        </section>
+
+        <SafeToSpendCard
+          safeToSpendCents={summary?.safeToSpendCents ?? null}
+          walletCents={summary?.walletCents ?? 0}
+          billsCents={summary?.upcomingBillsCents ?? 0}
+          coveredCents={summary?.billEnvelopeCoveredCents ?? 0}
+          billCount={summary?.upcomingBillsCount ?? 0}
+          currency={summary?.currency ?? 'KES'}
+        />
+        <CashFlowCard
+          incomeCents={summary?.monthlyIncomeCents ?? 0}
+          expensesCents={summary?.monthlyExpensesCents ?? 0}
+        />
 
         <div style={{ height: 24 }} />
       </div>
@@ -468,32 +531,19 @@ export function HomeScreen() {
             { label: 'POCKIVA BALANCE', value: pockivaBalance, extra: 'Recorded in Pockiva; this is not a live bank balance.' },
             { label: 'UNALLOCATED', value: unallocated, extra: 'Available to assign to your plan.' },
             { label: 'SAVINGS', value: savings, extra: 'Set aside in your Pockiva plan.' },
+            { label: 'LOANS', value: summary?.totalOwedCents ?? null, extra: 'Outstanding loans tracked in Pockiva.' },
             { label: 'NET POSITION', value: netPosition, extra: 'Pockiva balance minus tracked loans.' },
           ].map(card => (
             <div key={card.label} className="home-summary-card">
               <div className="home-summary-card__label">{card.label}</div>
               {loading
                 ? <div className="skel skel--lg" style={{ marginTop: 8 }} />
-                : <div className="home-summary-card__value">{formatMoney(card.value)}</div>
+                : <div className="home-summary-card__value">{card.value === null ? 'Unavailable' : formatMoney(card.value)}</div>
               }
               {card.extra && <div className="home-summary-card__hint">{card.extra}</div>}
             </div>
           ))}
         </section>
-
-        <SafeToSpendCard
-          safeToSpendCents={summary?.safeToSpendCents ?? null}
-          walletCents={summary?.walletCents ?? 0}
-          billsCents={summary?.upcomingBillsCents ?? 0}
-          coveredCents={summary?.billEnvelopeCoveredCents ?? 0}
-          billCount={summary?.upcomingBillsCount ?? 0}
-          currency={summary?.currency ?? 'KES'}
-        />
-
-        <CashFlowCard
-          incomeCents={summary?.monthlyIncomeCents ?? 0}
-          expensesCents={summary?.monthlyExpensesCents ?? 0}
-        />
 
         {/* Wide welcome / context banner */}
         {isNewUser && homeState === 'blank' && guideSkipped === false && (
@@ -609,6 +659,60 @@ export function HomeScreen() {
           </section>
         )}
 
+        {/* Wide envelopes section */}
+        <section className="home-envelopes" aria-labelledby="envelopes-heading">
+          <div className="home-envelopes__header">
+            <div>
+              <h2 id="envelopes-heading" className="home-envelopes__title">Your envelopes</h2>
+              {homeState === 'plan-chosen' && totalPlanCents > 0 && (
+                <p className="home-envelopes__sub">Monthly targets: {formatMoney(totalPlanCents)}</p>
+              )}
+            </div>
+            {envelopes.length > 0 && (
+              <button className="home-envelopes__edit" onClick={() => navigate('/app/envelopes')}>
+                {envelopes.length} {envelopes.length === 1 ? 'envelope' : 'envelopes'}
+              </button>
+            )}
+          </div>
+
+          {envelopes.length === 0 ? (
+            <div className="home-empty-card">
+              <div className="home-empty-card__icon"><Plus size={24} /></div>
+              <p className="home-empty-card__sub">Give your money a place to start.</p>
+              <button
+                className="btn btn--primary"
+                onClick={() => navigate('/app/envelopes?action=new')}
+              >
+                Create your first envelope
+              </button>
+            </div>
+          ) : homeState === 'active' ? (
+            <div className="home-env-groups">
+              {homeGroupCodes.map(groupCode => {
+                const grouped = visibleEnvelopes.filter(e => (e.groupCode || 'other') === groupCode)
+                return (
+                  <div className="home-env-group" key={groupCode}>
+                    <h3 className="home-env-group__heading">
+                      <span>{HOME_GROUP_LABELS[groupCode] ?? groupCode}</span>
+                      <span>{grouped.length}</span>
+                    </h3>
+                    <div className="home-env-grid">
+                      {grouped.map(e => <WideEnvCard key={e.id} envelope={e} onClick={() => navigate('/app/envelopes')} onAction={openEnvelopeAction} />)}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          ) : (
+            <div className="home-env-grid">
+              {visibleEnvelopes.map(e => <WideEnvCard key={e.id} envelope={e} waiting onClick={() => navigate('/app/envelopes')} onAction={openEnvelopeAction} />)}
+            </div>
+          )}
+          {envelopes.length > 0 && (
+            <button className="home-envelopes__edit" onClick={() => navigate('/app/envelopes')}>See all envelopes <ChevronRight size={16} /></button>
+          )}
+        </section>
+
         {/* Wide needs attention */}
         {homeState === 'active' && (attentionItems.length > 0 || loansLoaded) && (
           <section className="home-attention" aria-label="Needs attention">
@@ -699,56 +803,18 @@ export function HomeScreen() {
           </section>
         )}
 
-        {/* Wide envelopes section */}
-        <section className="home-envelopes" aria-labelledby="envelopes-heading">
-          <div className="home-envelopes__header">
-            <div>
-              <h2 id="envelopes-heading" className="home-envelopes__title">Your envelopes</h2>
-              {homeState === 'plan-chosen' && totalPlanCents > 0 && (
-                <p className="home-envelopes__sub">Monthly targets: {formatMoney(totalPlanCents)}</p>
-              )}
-            </div>
-            {envelopes.length > 0 && (
-              <button className="home-envelopes__edit" onClick={() => navigate('/app/envelopes')}>
-                {homeState === 'plan-chosen' ? 'Edit plan' : `${envelopes.length} envelopes`}
-              </button>
-            )}
-          </div>
-
-          {envelopes.length === 0 ? (
-            <div className="home-empty-card">
-              <div className="home-empty-card__icon"><Plus size={24} /></div>
-              <p className="home-empty-card__sub">Give your money a place to start.</p>
-              <button
-                className="btn btn--primary"
-                onClick={() => navigate('/app/envelopes?action=new')}
-              >
-                Create your first envelope
-              </button>
-            </div>
-          ) : homeState === 'active' ? (
-            <div className="home-env-groups">
-              {homeGroupCodes.map(groupCode => {
-                const grouped = visibleEnvelopes.filter(e => (e.groupCode || 'other') === groupCode)
-                return (
-                  <div className="home-env-group" key={groupCode}>
-                    <h3 className="home-env-group__heading">
-                      <span>{HOME_GROUP_LABELS[groupCode] ?? groupCode}</span>
-                      <span>{grouped.length}</span>
-                    </h3>
-                    <div className="home-env-grid">
-                      {grouped.map(e => <WideEnvCard key={e.id} envelope={e} onClick={() => navigate('/app/envelopes')} />)}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          ) : (
-            <div className="home-env-grid">
-              {envelopes.slice(0, 6).map(e => <WaitingEnvCard key={e.id} envelope={e} onClick={() => navigate('/app/envelopes')} />)}
-            </div>
-          )}
-        </section>
+        <SafeToSpendCard
+          safeToSpendCents={summary?.safeToSpendCents ?? null}
+          walletCents={summary?.walletCents ?? 0}
+          billsCents={summary?.upcomingBillsCents ?? 0}
+          coveredCents={summary?.billEnvelopeCoveredCents ?? 0}
+          billCount={summary?.upcomingBillsCount ?? 0}
+          currency={summary?.currency ?? 'KES'}
+        />
+        <CashFlowCard
+          incomeCents={summary?.monthlyIncomeCents ?? 0}
+          expensesCents={summary?.monthlyExpensesCents ?? 0}
+        />
 
         {/* Wide help cards */}
         <section className="home-help-row" aria-label="Help and information">
@@ -768,7 +834,7 @@ export function HomeScreen() {
             </span>
             <div className="home-help-card__body">
               <strong>How we keep your data private</strong>
-              <span>Envelope names are encrypted on your device; avoid sensitive transaction notes.</span>
+              <span>New income and spending details are encrypted on your device. Older notes may predate this protection.</span>
             </div>
             <button className="home-help-card__action">Read <ChevronRight size={14} /></button>
           </div>
@@ -942,53 +1008,43 @@ function GuideCard({ step, done, active, title, desc, actionLabel, onAction, sec
   )
 }
 
-// ── Wide waiting envelope card ────────────────────────────────
-
-function WaitingEnvCard({ envelope: e, onClick }: { envelope: EnvelopeState; onClick: () => void }) {
-  const Icon = getEnvelopeIcon(e.icon.toLowerCase())
-  return (
-    <button className="env-card" onClick={onClick} aria-label={`${e.namePlain || 'Envelope'}, waiting for income`}>
-      <div className="env-card__strip" style={{ background: e.color }} />
-      <div className="env-card__body">
-        <span className="icon-tile" style={{ background: `color-mix(in srgb, ${e.color} 14%, var(--color-surface))`, color: e.color }}>
-          <Icon size={20} />
-        </span>
-        <span className="env-card__main">
-          <span className="env-card__name">{e.namePlain || '···'}</span>
-          <div className="progress"><div className="progress__fill" style={{ width: '0%' }} /></div>
-          <span className="tag tag--waiting">Waiting for income</span>
-        </span>
-        <span className="env-card__amount">
-          <span className="env-card__balance">{formatMoney(0)}</span>
-          {e.planCents > 0 && <span className="env-card__plan">of {formatMoney(e.planCents)}</span>}
-        </span>
-      </div>
-    </button>
-  )
-}
-
 // ── Wide active envelope card ─────────────────────────────────
 
-function WideEnvCard({ envelope: e, onClick }: { envelope: EnvelopeState; onClick: () => void }) {
+function WideEnvCard({ envelope: e, onClick, onAction, waiting = false }: {
+  envelope: EnvelopeState
+  onClick: () => void
+  onAction: (id: string, action: 'spend' | 'add' | 'move') => void
+  waiting?: boolean
+}) {
   const pct = e.planCents > 0 ? Math.min(100, (e.fundedCents / e.planCents) * 100) : 0
   const Icon = getEnvelopeIcon(e.icon.toLowerCase())
   return (
-    <button className="env-card" onClick={onClick} aria-label={`${e.namePlain || 'Envelope'}: ${formatMoney(e.balanceCents)}`}>
+    <div className="env-card home-env-card">
       <div className="env-card__strip" style={{ background: e.color }} />
-      <div className="env-card__body">
-        <span className="icon-tile" style={{ background: `color-mix(in srgb, ${e.color} 14%, var(--color-surface))`, color: e.color }}>
-          <Icon size={20} />
-        </span>
-        <span className="env-card__main">
-          <span className="env-card__name">{e.namePlain || '···'}</span>
-          {e.planCents > 0 && <div className="progress"><div className="progress__fill" style={{ width: `${pct}%`, background: e.color }} /></div>}
-        </span>
-        <span className="env-card__amount">
-          <span className="env-card__balance">{formatMoney(e.balanceCents)}</span>
-          {e.planCents > 0 && <span className="env-card__plan">of {formatMoney(e.planCents)}</span>}
-        </span>
+      <div className="env-card__content">
+        <button className="env-card__body home-env-card__open" onClick={onClick} aria-label={`${e.namePlain || 'Envelope'}: ${formatMoney(e.balanceCents)}`}>
+          <span className="icon-tile" style={{ background: `color-mix(in srgb, ${e.color} 14%, var(--color-surface))`, color: e.color }}>
+            <Icon size={20} />
+          </span>
+          <span className="env-card__main">
+            <span className="env-card__name">{e.namePlain || '···'}</span>
+            {e.planCents > 0 && <span className="progress"><span className="progress__fill" style={{ display: 'block', width: `${waiting ? 0 : pct}%`, background: e.color }} /></span>}
+            {waiting && <span className="tag tag--waiting">Waiting for income</span>}
+          </span>
+          <span className="env-card__amount">
+            <span className="env-card__balance">{formatMoney(e.balanceCents)}</span>
+            {e.planCents > 0 && <span className="env-card__plan">of {formatMoney(e.planCents)}</span>}
+          </span>
+        </button>
+        <div className="env-card__actions">
+          {(['spend', 'add', 'move'] as const).map(action => (
+            <button key={action} className="btn btn--ghost" onClick={() => onAction(e.id, action)} aria-label={`${action === 'add' ? 'Add to' : action === 'move' ? 'Move from' : 'Spend from'} ${e.namePlain || 'envelope'}`}>
+              {action === 'spend' ? 'Spend' : action === 'add' ? 'Add' : 'Move'}
+            </button>
+          ))}
+        </div>
       </div>
-    </button>
+    </div>
   )
 }
 
@@ -1017,6 +1073,7 @@ function MobEnvCard({ envelope: e, onClick }: { envelope: EnvelopeState; onClick
 
 function DepositSheet({ open, onClose, onDone, pockivaBalance }: { open: boolean; onClose: () => void; onDone: () => Promise<boolean>; pockivaBalance: number }) {
   const navigate = useNavigate()
+  const dek = useStore(s => s.dek)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const saving = useRef(false)
@@ -1028,14 +1085,15 @@ function DepositSheet({ open, onClose, onDone, pockivaBalance }: { open: boolean
     saving.current = true
     setBusy(true)
     try {
-      await apiFetch('/ledger/deposit', { method: 'POST', body: { amount_cents: cents, note: note || undefined }, idempotencyKey: newKey() })
+      const noteEnc = await encryptTransactionNote({ note }, dek)
+      await apiFetch('/ledger/deposit', { method: 'POST', body: { amount_cents: cents, note_enc: noteEnc }, idempotencyKey: newKey() })
       const refreshed = await onDone()
       showToast(refreshed ? `${formatMoney(cents)} added to Unallocated.` : 'Income saved, but the balance could not refresh. Reopen Home to check it.')
       onClose()
       if (fillEnvelopes) navigate('/app/envelopes?action=fundall')
     } catch (e: unknown) {
       const err = e as { detail?: { message?: string }; error?: { message?: string } }
-      showToast(err?.detail?.message ?? err?.error?.message ?? 'Could not confirm this income. Reopen Home to check before trying again.')
+      showToast(e instanceof Error ? e.message : err?.detail?.message ?? err?.error?.message ?? 'Could not confirm this income. Reopen Home to check before trying again.')
     } finally {
       saving.current = false
       setBusy(false)
@@ -1064,18 +1122,28 @@ function DepositSheet({ open, onClose, onDone, pockivaBalance }: { open: boolean
 // ── Spend sheet ───────────────────────────────────────────────
 
 function SpendSheet({ open, envelopes, onClose, onDone }: { open: boolean; envelopes: EnvelopeState[]; onClose: () => void; onDone: () => void }) {
-  const currency = useStore(s => s.currency)
+  const { currency, dek } = useStore()
   const [selected, setSelected] = useState<string | null>(null)
   const [note, setNote] = useState('')
+  const [mood, setMood] = useState<SpendingMood | ''>('')
+  const [trigger, setTrigger] = useState<SpendingTrigger | ''>('')
   const envelope = envelopes.find(e => e.id === selected) ?? null
-  useEffect(() => { if (open) { setSelected(envelopes[0]?.id ?? null); setNote('') } }, [open])
+  useEffect(() => {
+    if (open) {
+      setSelected(envelopes.find(item => item.balanceCents > 0)?.id ?? null)
+      setNote('')
+      setMood('')
+      setTrigger('')
+    }
+  }, [open])
   const handleConfirm = async (cents: number) => {
     if (!envelope) return
     try {
-      await apiFetch('/ledger/spend', { method: 'POST', body: { account_id: envelope.id, amount_cents: cents, note }, idempotencyKey: newKey(), offlineFallback: true })
+      const noteEnc = await encryptTransactionNote({ note, mood: mood || undefined, trigger: trigger || undefined }, dek)
+      await apiFetch('/ledger/spend', { method: 'POST', body: { account_id: envelope.id, amount_cents: cents, note_enc: noteEnc }, idempotencyKey: newKey(), offlineFallback: true })
       showToast(`Spent ${formatMoney(cents)} from ${envelope.namePlain}.`)
       onDone(); onClose()
-    } catch { showToast('Could not log spend.') }
+    } catch (error) { showToast(error instanceof Error ? error.message : 'Could not log spend.') }
   }
   return (
     <BottomSheet open={open} onClose={onClose} title="Log a spend">
@@ -1095,6 +1163,7 @@ function SpendSheet({ open, envelopes, onClose, onDone }: { open: boolean; envel
             <input value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. Naivas, matatu fare"
               style={{ width: '100%', padding: '10px 12px', borderRadius: 10, border: '1px solid var(--color-border)', fontSize: 15, fontFamily: 'inherit', background: 'var(--color-bg)', color: 'var(--color-text)' }} />
           </div>
+          <TransactionTagsPicker mood={mood} trigger={trigger} onMoodChange={setMood} onTriggerChange={setTrigger} />
           <AmountKeypad onConfirm={handleConfirm} maxCents={envelope.balanceCents} label={`Spend from ${envelope.namePlain} (${currency})`} />
         </>
       )}

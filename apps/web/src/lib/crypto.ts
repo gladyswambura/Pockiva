@@ -9,7 +9,8 @@
  *  - A recovery code (base64 of the raw DEK) is shown at setup; an optional
  *    encrypted server backup can be enabled for email recovery.
  *  - Envelope names, lender names, and goals use the DEK before leaving the
- *    device. Transaction-note encryption is not yet applied to all flows.
+ *    device. Current income and spending details are encrypted before upload;
+ *    older transaction notes remain in their original format.
  *  - An opted-in recovery-key backup is encrypted on the server.
  */
 

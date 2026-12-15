@@ -34,27 +34,28 @@ ACCOUNT_KIND = cast(Account.kind, Enum("wallet", "savings", "envelope", name="ac
 # Shared input/output models
 # ---------------------------------------------------------------------------
 
-class DepositIn(BaseModel):
-    amount_cents: int
+class EncryptedNoteIn(BaseModel):
+    note_enc: str | None = None
     note: str | None = None
 
 
-class AllocateIn(BaseModel):
+class DepositIn(EncryptedNoteIn):
+    amount_cents: int
+
+
+class AllocateIn(EncryptedNoteIn):
     envelope_id: str
     amount_cents: int
-    note: str | None = None
 
 
-class ReleaseIn(BaseModel):
+class ReleaseIn(EncryptedNoteIn):
     envelope_id: str
     amount_cents: int
-    note: str | None = None
 
 
-class SpendIn(BaseModel):
+class SpendIn(EncryptedNoteIn):
     account_id: str  # envelope or wallet id
     amount_cents: int
-    note: str | None = None
 
 
 class EntryOut(BaseModel):
@@ -62,8 +63,30 @@ class EntryOut(BaseModel):
     created_at: str
 
 
-def _note_bytes(note: str | None) -> bytes | None:
-    return note.encode() if note else None
+def _note_bytes(note_enc: str | None, legacy_note: str | None) -> bytes | None:
+    if legacy_note:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "ENCRYPTED_NOTE_REQUIRED",
+                "message": "Update Pockiva to save transaction notes securely.",
+            },
+        )
+    if not note_enc:
+        return None
+    try:
+        ciphertext = bytes.fromhex(note_enc)
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "INVALID_ENCRYPTED_NOTE", "message": "Transaction details are invalid."},
+        ) from None
+    if len(ciphertext) < 29:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "INVALID_ENCRYPTED_NOTE", "message": "Transaction details are invalid."},
+        )
+    return b"PKV1" + ciphertext
 
 
 def _require_key(idempotency_key: str | None) -> str:
@@ -86,7 +109,7 @@ async def deposit(
     key = _require_key(idempotency_key)
     try:
         wallet = await get_wallet(db, user_id)
-        entry = await post_entry(db, user_id, "deposit", None, wallet.id, body.amount_cents, key, _note_bytes(body.note))
+        entry = await post_entry(db, user_id, "deposit", None, wallet.id, body.amount_cents, key, _note_bytes(body.note_enc, body.note))
         await db.commit()
         await db.refresh(wallet)
         return {"entry_id": entry.id, "wallet": {"balance_cents": wallet.balance_cents}, "created_at": entry.created_at.isoformat()}
@@ -111,7 +134,7 @@ async def allocate(
     try:
         wallet = await get_wallet(db, user_id)
         envelope = await get_envelope(db, user_id, body.envelope_id)
-        entry = await post_entry(db, user_id, "allocate", wallet.id, envelope.id, body.amount_cents, key, _note_bytes(body.note))
+        entry = await post_entry(db, user_id, "allocate", wallet.id, envelope.id, body.amount_cents, key, _note_bytes(body.note_enc, body.note))
         await db.commit()
         await db.refresh(wallet)
         await db.refresh(envelope)
@@ -142,7 +165,7 @@ async def release(
     try:
         wallet = await get_wallet(db, user_id)
         envelope = await get_envelope(db, user_id, body.envelope_id)
-        entry = await post_entry(db, user_id, "release", envelope.id, wallet.id, body.amount_cents, key, _note_bytes(body.note))
+        entry = await post_entry(db, user_id, "release", envelope.id, wallet.id, body.amount_cents, key, _note_bytes(body.note_enc, body.note))
         await db.commit()
         await db.refresh(wallet)
         await db.refresh(envelope)
@@ -176,7 +199,7 @@ async def spend(
         )
         if not acc:
             raise not_found("Account not found.")
-        entry = await post_entry(db, user_id, "spend", acc.id, None, body.amount_cents, key, _note_bytes(body.note))
+        entry = await post_entry(db, user_id, "spend", acc.id, None, body.amount_cents, key, _note_bytes(body.note_enc, body.note))
         await db.commit()
         await db.refresh(acc)
         return {

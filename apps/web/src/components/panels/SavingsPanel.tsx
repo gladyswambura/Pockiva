@@ -49,6 +49,41 @@ interface SummaryResponse {
   currency: string
 }
 
+function shareProgressCard(progress: number) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 1080
+  canvas.height = 1080
+  const ctx = canvas.getContext('2d')
+  if (!ctx) {
+    showToast('Could not create the progress card on this device.')
+    return
+  }
+  ctx.fillStyle = '#075b43'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.textAlign = 'center'
+  ctx.fillStyle = '#ffffff'
+  ctx.font = 'bold 54px sans-serif'
+  ctx.fillText('POCKIVA', 540, 180)
+  ctx.font = 'bold 180px sans-serif'
+  ctx.fillText(`${progress}%`, 540, 555)
+  ctx.font = '48px sans-serif'
+  ctx.fillText('of my savings goal reached', 540, 650)
+  ctx.font = '36px sans-serif'
+  ctx.fillText('Little by little adds up.', 540, 850)
+  canvas.toBlob(blob => {
+    if (!blob) {
+      showToast('Could not create the progress card. Please try again.')
+      return
+    }
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'pockiva-progress.png'
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }, 'image/png')
+}
+
 function mapSummary(raw: SummaryResponse): SummaryState {
   return {
     bankBalanceCents: raw.bank_balance_cents,
@@ -69,7 +104,7 @@ function mapSummary(raw: SummaryResponse): SummaryState {
   }
 }
 
-export function SavingsPanel() {
+export function SavingsPanel({ newGoalRequest = 0, onNewGoalHandled }: { newGoalRequest?: number; onNewGoalHandled?: () => void }) {
   const { _hasHydrated, dek, summary, setSummary } = useStore()
   const [showMoveIn, setShowMoveIn] = useState(false)
   const [showMoveOut, setShowMoveOut] = useState(false)
@@ -85,6 +120,14 @@ export function SavingsPanel() {
   const [goalsError, setGoalsError] = useState('')
 
   const token = getToken()
+
+  useEffect(() => {
+    if (newGoalRequest > 0) {
+      setEditingGoal(null)
+      setShowGoalSheet(true)
+      onNewGoalHandled?.()
+    }
+  }, [newGoalRequest, onNewGoalHandled])
 
   const refresh = async () => {
     try {
@@ -191,14 +234,18 @@ export function SavingsPanel() {
           <div className="savings-goals-grid">
             {goals.map(goal => {
               const progress = goal.targetCents > 0
-                ? Math.min(100, Math.round(goal.balanceCents / goal.targetCents * 100))
+                ? Math.max(0, Math.min(100, Math.round(goal.balanceCents / goal.targetCents * 100)))
                 : 0
               const reached = goal.targetCents > 0 && goal.balanceCents >= goal.targetCents
 
               return (
                 <article className="savings-goal-card" key={goal.id}>
                   <div className="savings-goal-card__top">
-                    <span className="savings-goal-card__icon"><Target size={19} /></span>
+                    {goal.targetCents > 0 ? (
+                      <span className="savings-goal-ring" style={{ background: `conic-gradient(#14986b ${progress}%, var(--color-border) 0)` }} aria-hidden="true">
+                        <span>{progress}%</span>
+                      </span>
+                    ) : <span className="savings-goal-card__icon"><Target size={19} /></span>}
                     <span className={`tag ${reached ? 'tag--success' : 'tag--neutral'}`}>
                       {reached ? 'Target reached' : goal.targetCents > 0 ? `${progress}% complete` : 'Target needed'}
                     </span>
@@ -225,6 +272,9 @@ export function SavingsPanel() {
                     >
                       {reached ? 'Add more' : 'Add money'}
                     </button>
+                    {goal.targetCents > 0 && (
+                      <button className="savings-action" onClick={() => shareProgressCard(progress)}>Share progress card</button>
+                    )}
                   </div>
                 </article>
               )
@@ -314,6 +364,7 @@ export function SavingsPanel() {
               <button className="savings-lock-action" onClick={() => setShowLock(true)}>
                 {isLocked ? 'Change lock date' : 'Set a lock date'}
               </button>
+              <p className="savings-lock-disclaimer">Lock dates can currently be changed immediately; there is no 48-hour cool-off.</p>
             </article>
           ) : (
             <section className="savings-empty">

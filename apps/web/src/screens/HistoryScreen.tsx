@@ -3,42 +3,17 @@ import { useT } from '@/i18n/useT'
 import { EmptyState } from '@/components/Shared'
 import { useStore } from '@/store'
 import { apiFetch, getToken } from '@/lib/api'
-import { safeDecrypt } from '@/lib/crypto'
+import { decryptTransactionNote, type SpendingMood, type SpendingTrigger } from '@/lib/transactionNotes'
 import { formatMoney } from '@/lib/money'
+import { KIND_ICONS, KIND_LABELS, type LedgerEntry } from '@/lib/ledger'
 import { MoreHorizontal, ArrowDownLeft, ArrowUpRight, Repeat } from 'lucide-react'
-
-interface LedgerEntry {
-  id: string
-  kind: string
-  from_account_id: string | null
-  to_account_id: string | null
-  amount_cents: number
-  note_enc: string | null
-  created_at: string
-}
 
 interface LedgerItem extends LedgerEntry {
   notePlain: string
+  mood?: SpendingMood
+  trigger?: SpendingTrigger
   title: string
   direction: 'in' | 'out' | 'transfer'
-}
-
-const KIND_LABELS: Record<string, string> = {
-  deposit: 'Income',
-  allocate: 'Allocated',
-  release: 'Released',
-  spend: 'Spend',
-  save: 'Moved to savings',
-  unsave: 'From savings',
-  transfer: 'Transfer',
-  loan_received: 'Loan received',
-  loan_payment: 'Loan payment',
-}
-
-const KIND_ICONS: Record<string, 'in' | 'out' | 'transfer'> = {
-  deposit: 'in', allocate: 'transfer', release: 'in', spend: 'out',
-  save: 'transfer', unsave: 'transfer', transfer: 'transfer',
-  loan_received: 'in', loan_payment: 'out',
 }
 
 type Filter = 'all' | 'in' | 'out' | 'transfer'
@@ -58,12 +33,17 @@ export function HistoryScreen() {
     const params = new URLSearchParams({ limit: '50' })
     if (cursor && !reset) params.set('cursor', cursor)
     const data = await apiFetch<{ items: LedgerEntry[]; next_cursor: string | null }>(`/ledger?${params}`)
-    const decoded: LedgerItem[] = await Promise.all(data.items.map(async e => ({
-      ...e,
-      notePlain: e.note_enc ? await safeDecrypt(e.note_enc, dek) : '',
-      title: KIND_LABELS[e.kind] ?? e.kind,
-      direction: KIND_ICONS[e.kind] ?? 'transfer',
-    })))
+    const decoded: LedgerItem[] = await Promise.all(data.items.map(async e => {
+      const details = await decryptTransactionNote(e.note_enc, dek)
+      return {
+        ...e,
+        notePlain: details.locked ? 'Encrypted details unavailable' : details.note,
+        mood: details.mood,
+        trigger: details.trigger,
+        title: KIND_LABELS[e.kind] ?? e.kind,
+        direction: KIND_ICONS[e.kind] ?? 'transfer',
+      }
+    }))
     setItems(prev => reset ? decoded : [...prev, ...decoded])
     setCursor(data.next_cursor)
     setHasMore(!!data.next_cursor)
@@ -161,6 +141,8 @@ function TransactionRow({ item }: { item: LedgerItem }) {
         <div className="tx-description">{item.notePlain || item.title}</div>
         <div className="tx-meta">
           <span className="tx-category">{item.title}</span>
+          {item.mood && <span className="tx-tag">{item.mood}</span>}
+          {item.trigger && <span className="tx-tag">{item.trigger}</span>}
           <time>{new Date(item.created_at).toLocaleDateString('en-KE', { month: 'short', day: 'numeric', year: 'numeric' })}</time>
         </div>
       </div>
