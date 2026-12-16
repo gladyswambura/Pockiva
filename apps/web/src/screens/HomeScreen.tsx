@@ -14,8 +14,9 @@ import { TransactionTagsPicker } from '@/components/TransactionTagsPicker'
 import { mapSummary, type SummaryApi } from '@/lib/summary'
 import { getEnvelopeIcon } from '@/components/EnvelopeIdentityPicker'
 import {
-  Bell, Plus, Lock, ChevronRight, Play, Shield,
+  Bell, Plus, Lock, ChevronRight, Shield,
   CheckCircle2, AlertCircle, GraduationCap, X, ArrowDownLeft, ArrowUpRight, Repeat,
+  PiggyBank, CreditCard, BookOpen, ClipboardList, AlertTriangle,
 } from 'lucide-react'
 
 const HOME_GROUP_ORDER = ['essentials', 'debt', 'goals', 'emergency', 'education', 'family', 'giving', 'personal', 'other']
