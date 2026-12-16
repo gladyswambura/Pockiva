@@ -679,12 +679,26 @@ export function HomeScreen() {
             <div className="home-empty-card">
               <div className="home-empty-card__icon"><Plus size={24} /></div>
               <p className="home-empty-card__sub">Give your money a place to start.</p>
-              <button
-                className="btn btn--primary"
-                onClick={() => navigate('/app/envelopes?action=new')}
-              >
-                Create your first envelope
-              </button>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%', maxWidth: 320 }}>
+                <button
+                  className="btn btn--primary"
+                  onClick={() => navigate('/app/envelopes?action=fundall')}
+                >
+                  Auto-Assign All
+                </button>
+                <button
+                  className="btn btn--ghost"
+                  onClick={() => navigate('/app/envelopes?action=template')}
+                >
+                  Use Starter Template
+                </button>
+                <button
+                  className="btn btn--ghost"
+                  onClick={() => navigate('/app/envelopes?action=new')}
+                >
+                  Create your first envelope
+                </button>
+              </div>
             </div>
           ) : homeState === 'active' ? (
             <div className="home-env-groups">
