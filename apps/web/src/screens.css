@@ -1278,7 +1278,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 /* ── Screen wrapper ── */
-.sg-screen { max-width: 1160px; }
+.sg-screen { max-width: 1280px; }
 
 /* ── Header ── */
 .sg-header { align-items: center; }
@@ -1342,14 +1342,22 @@
 /* ── Round-up banner (mobile only) ── */
 .sg-roundup-banner { display: none; }
 
-/* ── Dashboard grid ── */
-.sg-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  margin-top: 20px;
-  align-items: start;
+/* ── Tab content panel ── */
+.sg-tab-content { margin-top: 20px; }
+
+/* ── Panel (single active tab view) ── */
+.sg-panel {
+  display: flex; flex-direction: column; gap: 14px;
+  padding: 24px; border: 1px solid var(--color-border); border-radius: 16px;
+  background: var(--color-surface); box-shadow: var(--shadow-card);
+  max-width: 760px;
 }
+.sg-panel__header {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.sg-panel__title { margin: 0; font-size: 17px; font-weight: 750; color: var(--color-text); }
+.sg-panel__sub   { margin: 0; font-size: 13px; color: var(--color-text-muted); }
+.sg-new-btn--sm  { padding: 7px 12px; font-size: 12px; }
 
 /* ── Card base ── */
 .sg-card {
@@ -1498,20 +1506,12 @@
   }
   .sg-roundup-banner__chevron { margin-left: auto; }
 
-  .sg-grid {
-    grid-template-columns: 1fr;
-    margin-top: 12px;
-  }
+  .sg-panel { padding: 18px; max-width: 100%; }
 
   .sg-kes-btn { display: none; }
 }
 
-/* ═══════════════════════════════════════════════════════════════
-   TABLET  (768px – 1023px): 2-col grid already works
-   ═══════════════════════════════════════════════════════════════ */
-@media (min-width: 768px) and (max-width: 1023px) {
-  .sg-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
+
 
 /* ── Pill toggle (replaces lucide ToggleLeft/Right) ─────────────────────── */
 .sg-pill-toggle {
