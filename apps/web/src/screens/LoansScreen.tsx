@@ -39,12 +39,19 @@ interface PayoffPlan {
 
 const EXTRA_OPTIONS = [0, 500, 1000, 2000, 3000, 5000, 10000]
 
-function dueDateLabel(dueDay: number | null): string {
-  if (!dueDay) return ''
+const LOAN_CATEGORIES = [
+  'Bank Loan', 'SACCO Loan', 'Credit Card', 'Personal Loan',
+  'Fuliza', 'M-Shwari', 'KCB M-Pesa', 'Tala', 'Branch', 'Hustler Fund', 'Other',
+]
+
+function dueDateLabel(dueDay: number | null): { label: string; daysLeft: number } {
+  if (!dueDay) return { label: '', daysLeft: 0 }
   const now = new Date()
   const due = new Date(now.getFullYear(), now.getMonth(), dueDay)
   if (due < now) due.setMonth(due.getMonth() + 1)
-  return due.toLocaleDateString('en-KE', { day: 'numeric', month: 'short' })
+  const daysLeft = Math.ceil((due.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
+  const label = due.toLocaleDateString('en-KE', { day: 'numeric', month: 'short' })
+  return { label, daysLeft }
 }
 
 function priorityLabel(
@@ -72,11 +79,13 @@ export function LoansScreen() {
   const [strategy, setStrategy] = useState<'snowball' | 'avalanche'>('snowball')
   const [extraCents, setExtraCents] = useState(2000)
   const [plan, setPlan] = useState<PayoffPlan | null>(null)
+  const [basePlan, setBasePlan] = useState<PayoffPlan | null>(null)
   const [planning, setPlanning] = useState(false)
   const [showNew, setShowNew] = useState(false)
   const [showCalc, setShowCalc] = useState(false)
   const [payLoanId, setPayLoanId] = useState<string | null>(null)
   const [editLoanId, setEditLoanId] = useState<string | null>(null)
+  const [activeTab, setActiveTab] = useState<'active' | 'paid'>('active')
 
   const refresh = useCallback(async () => {
     const raw = await apiFetch<LoanState[]>('/loans')
@@ -109,12 +118,16 @@ export function LoansScreen() {
     if (missing) return
     setPlanning(true)
     try {
-      const result = await apiFetch<PayoffPlan>('/loans/payoff-plan', {
-        method: 'POST',
-        body: { strategy: strat, extra_payment_cents: extra },
-      })
+      const [result, base] = await Promise.all([
+        apiFetch<PayoffPlan>('/loans/payoff-plan', { method: 'POST', body: { strategy: strat, extra_payment_cents: extra } }),
+        extra > 0
+          ? apiFetch<PayoffPlan>('/loans/payoff-plan', { method: 'POST', body: { strategy: strat, extra_payment_cents: 0 } })
+          : Promise.resolve(null),
+      ])
       setPlan(result)
-    } catch { /* silent — plan stays null */ }
+      if (base) setBasePlan(base)
+      else setBasePlan(result)
+    } catch { /* silent */ }
     finally { setPlanning(false) }
   }, [loans])
 
@@ -130,12 +143,8 @@ export function LoansScreen() {
 
   const sliderMax = 20000
   const sliderPct = Math.round((extraCents / sliderMax) * 100)
-
-  const monthsSaved = plan
-    ? (() => {
-        if (extraCents === 0) return 0
-        return 0 // baseline comparison requires two plans; show 0 when not available
-      })()
+  const monthsSaved = (plan && basePlan && extraCents > 0)
+    ? Math.max(0, basePlan.months - plan.months)
     : 0
 
   return (
@@ -269,9 +278,63 @@ export function LoansScreen() {
         </div>
       </div>
 
+      {/* ── Payday Splitter connection note ── */}
+      {activeLoans.length > 0 && (
+        <div className="lk-payday-note">
+          <Zap size={14} className="lk-payday-note__icon" />
+          <span>
+            <strong>Payday Splitter tip:</strong> In <a href="/app/routine" style={{ color: 'var(--lk-green)', textDecoration: 'underline' }}>Income Routine</a>, link your Debt Payoff envelope to automatically fund loan repayments every payday.
+          </span>
+        </div>
+      )}
+
+      {/* ── Active / Paid-off tab bar ── */}
+      {(activeLoans.length > 0 || paidOffLoans.length > 0) && (
+        <div className="lk-tab-bar">
+          <button className={`lk-tab-btn${activeTab === 'active' ? ' lk-tab-btn--active' : ''}`}
+            onClick={() => setActiveTab('active')}>
+            Active loans {activeLoans.length > 0 && <span className="lk-tab-badge">{activeLoans.length}</span>}
+          </button>
+          <button className={`lk-tab-btn${activeTab === 'paid' ? ' lk-tab-btn--active' : ''}`}
+            onClick={() => setActiveTab('paid')}>
+            Paid Off 🏆 {paidOffLoans.length > 0 && <span className="lk-tab-badge lk-tab-badge--gold">{paidOffLoans.length}</span>}
+          </button>
+        </div>
+      )}
+
       {/* ── Loan cards (desktop/tablet) ── */}
       {loading ? (
         <div className="lk-empty"><p>Loading loans…</p></div>
+      ) : activeTab === 'paid' ? (
+        paidOffLoans.length === 0 ? (
+          <div className="lk-empty">
+            <div className="lk-empty__icon">🏆</div>
+            <p>No paid-off loans yet. Keep going!</p>
+          </div>
+        ) : (
+          <div className="lk-loans-list">
+            {paidOffLoans.map(loan => (
+              <div key={loan.id} className="lk-loan-card lk-loan-card--paid">
+                <div className="lk-loan-card__main">
+                  <div className="lk-loan-card__name">{loan.lenderPlain}</div>
+                  <div className="lk-loan-card__balance-row">
+                    Borrowed: <strong>{formatMoney(loan.borrowed_cents, currency)}</strong> · Fully repaid ✅
+                  </div>
+                  <div className="lk-progress-track">
+                    <div className="lk-progress-fill" style={{ width: '100%', background: 'var(--lk-emerald)' }} />
+                  </div>
+                  <div className="lk-loan-card__pct">100% paid</div>
+                </div>
+                <div className="lk-loan-card__mid">
+                  <span className="lk-envelope-pill" style={{ background: '#E8F5EF', color: 'var(--lk-emerald)' }}>
+                    🏆 Debt eliminated!
+                  </span>
+                </div>
+                <div className="lk-loan-card__actions" />
+              </div>
+            ))}
+          </div>
+        )
       ) : activeLoans.length === 0 ? (
         <div className="lk-empty">
           <div className="lk-empty__icon"><TrendingDown size={26} /></div>
@@ -289,7 +352,7 @@ export function LoansScreen() {
             const rate = loan.annual_interest_rate_bps !== null
               ? ` (${(loan.annual_interest_rate_bps / 100).toFixed(1)}% p.a.)`
               : ''
-            const due = dueDateLabel(loan.due_day)
+            const { label: dueLabel, daysLeft } = dueDateLabel(loan.due_day)
             const pri = priorityLabel(loan, payoffOrder, strategy)
             return (
               <div key={loan.id} className="lk-loan-card">
@@ -306,9 +369,9 @@ export function LoansScreen() {
                     <span className="lk-loan-card__monthly">
                       Monthly Min: {formatMoney(loan.monthly_cents, currency)}
                     </span>
-                    {due && (
-                      <span className="lk-due-pill">
-                        <Calendar size={11} /> Due: {due}
+                    {dueLabel && (
+                      <span className={`lk-due-pill${daysLeft <= 5 ? ' lk-due-pill--urgent' : ''}`}>
+                        <Calendar size={11} /> Due: {dueLabel}{daysLeft <= 14 ? ` · ${daysLeft}d` : ''}
                       </span>
                     )}
                   </div>
@@ -335,7 +398,7 @@ export function LoansScreen() {
 
       {/* ── Mobile loan cards ── */}
       {activeLoans.map(loan => {
-        const due = dueDateLabel(loan.due_day)
+        const { label: dueLabel, daysLeft } = dueDateLabel(loan.due_day)
         const pri = priorityLabel(loan, payoffOrder, strategy)
         return (
           <div key={`mob-${loan.id}`} className="lk-mob-loan-card">
@@ -352,22 +415,26 @@ export function LoansScreen() {
             </div>
             <div className="lk-mob-loan-card__bottom">
               <span className="lk-envelope-pill"><Link2 size={11} /> Linked to Envelope</span>
-              {due && <span className="lk-due-pill"><Calendar size={11} /> Due {due}</span>}
+              {dueLabel && (
+                <span className={`lk-due-pill${daysLeft <= 5 ? ' lk-due-pill--urgent' : ''}`}>
+                  <Calendar size={11} /> Due {dueLabel}{daysLeft <= 14 ? ` · ${daysLeft}d` : ''}
+                </span>
+              )}
               <button className="lk-pay-btn" style={{ padding: '5px 12px', fontSize: 12 }} onClick={() => setPayLoanId(loan.id)}>Pay</button>
             </div>
           </div>
         )
       })}
 
-      {/* ── Paid off ── */}
+      {/* ── Mobile paid-off ── */}
       {paidOffLoans.length > 0 && (
         <details className="lk-paid-off">
-          <summary>Paid off ({paidOffLoans.length})</summary>
+          <summary>Paid Off 🏆 ({paidOffLoans.length})</summary>
           {paidOffLoans.map(loan => (
-            <div key={loan.id} className="lk-mob-loan-card" style={{ opacity: .6 }}>
+            <div key={`mob-paid-${loan.id}`} className="lk-mob-loan-card" style={{ opacity: .7 }}>
               <div className="lk-mob-loan-card__top">
                 <div className="lk-mob-loan-card__name">{loan.lenderPlain}</div>
-                <span style={{ fontSize: 12, color: 'var(--lk-emerald)', fontWeight: 700 }}>Paid off ✓</span>
+                <span style={{ fontSize: 12, color: 'var(--lk-emerald)', fontWeight: 700 }}>🏆 Paid off</span>
               </div>
             </div>
           ))}
@@ -609,6 +676,7 @@ function RecordLoanSheet({ open, onClose, onDone }: {
 }) {
   const { dek, userId, currency } = useStore()
   const [lender, setLender] = useState('')
+  const [category, setCategory] = useState('')
   const [amount, setAmount] = useState('')
   const [totalRepay, setTotalRepay] = useState('')
   const [owed, setOwed] = useState('')
@@ -622,7 +690,7 @@ function RecordLoanSheet({ open, onClose, onDone }: {
   const [pendingReady, setPendingReady] = useState(false)
 
   const reset = () => {
-    setLender(''); setAmount(''); setTotalRepay(''); setOwed('')
+    setLender(''); setCategory(''); setAmount(''); setTotalRepay(''); setOwed('')
     setMonthly(''); setAnnualRate(''); setDueDay(''); setAddToMoney(true); setError('')
   }
 
@@ -751,6 +819,13 @@ function RecordLoanSheet({ open, onClose, onDone }: {
               <div className="field">
                 <label className="field__label">Lender name</label>
                 <input value={lender} onChange={e => setLender(e.target.value)} placeholder="e.g. Equity Bank, SACCO, Tala" className="field__input" />
+              </div>
+              <div className="field">
+                <label className="field__label">Loan category</label>
+                <select value={category} onChange={e => setCategory(e.target.value)} className="field__input">
+                  <option value="">Select category…</option>
+                  {LOAN_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <div className="field">
