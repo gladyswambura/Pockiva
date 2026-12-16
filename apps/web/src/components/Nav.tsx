@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from 'react-router-dom'
-import { Home, Layers, MoreHorizontal, Plus, LogOut, PiggyBank, CreditCard, BookOpen, ClipboardList, Star, ArrowDownLeft, ArrowUpRight, ArrowLeftRight, Mail, HandCoins, ArrowRight } from 'lucide-react'
+import { Home, Layers, MoreHorizontal, Plus, LogOut, PiggyBank, CreditCard, BookOpen, ClipboardList, Star, ArrowDownLeft, ArrowUpRight, ArrowLeftRight, Mail, HandCoins, ArrowRight, User, Settings } from 'lucide-react'
 import { useT } from '@/i18n/useT'
 import { BottomSheet } from './BottomSheet'
 import { clearTokens } from '@/lib/api'
@@ -70,10 +70,20 @@ function LogoutButton() {
     navigate('/', { replace: true })
   }
   return (
-    <button onClick={handleLogout} aria-label="Sign out" className="nav-item nav-logout">
-      <LogOut size={22} />
-      <span>Sign out</span>
-    </button>
+    <div className="nav-logout">
+      <NavLink to="/app/settings" className={({ isActive }) => `nav-item${isActive ? ' nav-item--active' : ''}`} aria-label="Profile">
+        <User size={22} />
+        <span>Profile</span>
+      </NavLink>
+      <NavLink to="/app/settings" className={({ isActive }) => `nav-item${isActive ? ' nav-item--active' : ''}`} aria-label="Settings">
+        <Settings size={22} />
+        <span>Settings</span>
+      </NavLink>
+      <button onClick={handleLogout} aria-label="Sign out" className="nav-item nav-signout">
+        <LogOut size={22} />
+        <span>Sign out</span>
+      </button>
+    </div>
   )
 }
 
