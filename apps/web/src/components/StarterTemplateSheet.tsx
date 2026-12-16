@@ -174,8 +174,9 @@ export function StarterTemplateSheet({ open, onClose, onDone }: {
   const ambiguous = selected.some(row => row.name.trim() && matches(row.name).length > 1)
   const planningInvalid = wallet !== null && wallet <= 0
     && planning.trim() !== '' && parseTemplateAmount(planning, digits) === null
+  const overBudget = wallet !== null && wallet > 0 && sum !== null && sum > wallet
   const invalid = selected.length === 0 || names.some(name => !name) || duplicateNames || ambiguous
-    || sum === null || !Number.isSafeInteger(sum) || planningInvalid || (wallet !== null && wallet > 0 && sum > wallet)
+    || sum === null || !Number.isSafeInteger(sum) || planningInvalid
 
   const finish = async (request: PendingTemplate) => {
     setBusy(true)
@@ -254,7 +255,7 @@ export function StarterTemplateSheet({ open, onClose, onDone }: {
           amount_cents: amounts[index] ?? 0,
         }
       }))
-      const request: PendingTemplate = { key: newKey(), body: { assign_funds: wallet > 0, items } }
+      const request: PendingTemplate = { key: newKey(), body: { assign_funds: wallet > 0 && !overBudget, items } }
       sessionStorage.setItem(storageKey, JSON.stringify(request))
       setPending(request)
       await finish(request)
@@ -337,18 +338,18 @@ export function StarterTemplateSheet({ open, onClose, onDone }: {
             }])}>+ Add an envelope</button>
           <div className="starter-total">
             <strong>{wallet > 0 ? 'To assign' : 'Draft targets'}: {sum !== null && Number.isSafeInteger(sum) ? formatMoney(sum, currency) : 'Check amounts'}</strong>
-            {wallet > 0 && sum !== null && sum <= wallet && <span>Remaining: {formatMoney(wallet - sum, currency)}</span>}
+            {wallet > 0 && sum !== null && !overBudget && <span>Remaining: {formatMoney(wallet - sum, currency)}</span>}
           </div>
           {duplicateNames && <p role="alert" className="template-error">Each selected envelope needs a different name.</p>}
           {ambiguous && <p role="alert" className="template-error">Some existing names match more than one envelope. Rename duplicates first.</p>}
           {planningInvalid && <p role="alert" className="template-error">Enter a valid planning amount for this currency.</p>}
           {sum === null && <p role="alert" className="template-error">Enter valid non-negative amounts using this currency's decimal places.</p>}
-          {wallet > 0 && sum !== null && sum > wallet && <p role="alert" className="template-error">The total exceeds Ready to Assign.</p>}
+          {overBudget && <p role="alert" className="template-error">The total exceeds Ready to Assign. Envelopes will be created with these targets but no funds will be assigned.</p>}
           {error && <p role="alert" className="template-error">{error}</p>}
           <p className="starter-note">This updates your Pockiva plan only; it does not transfer money between financial institutions.</p>
           <button className="btn btn--primary btn--block" disabled={busy || invalid}
             onClick={() => void apply()}>
-            {busy ? 'Applying...' : wallet > 0 ? 'Apply & assign funds' : 'Create draft envelopes'}
+            {busy ? 'Applying...' : overBudget ? 'Apply anyway — targets only, no funds assigned' : wallet > 0 ? 'Apply & assign funds' : 'Create draft envelopes'}
           </button>
           <button type="button" className="btn btn--ghost btn--block" disabled={busy} onClick={onClose}>
             Continue without template
